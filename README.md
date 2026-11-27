@@ -1,7 +1,7 @@
 <div align="center">
   <img src="./assets/logo.png" alt="Logo" height="200">
   <br>
-  <h1>🏠 Open Tecnosystemi</h1>
+  <h1>Open Tecnosystemi</h1>
   <p><em>Home Assistant integration for Tecnosystemi Pico and Polaris 5X devices</em></p>
   <br>
   <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.7.0-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
