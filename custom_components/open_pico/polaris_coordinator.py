@@ -39,6 +39,12 @@ _ZONE_REFRESH_INTERVAL = 3
 # showing up one poll after recovery.
 _MAX_ZONE_FAILURES = 3
 
+# Polls without stato_zona after a failed zone request, a failed poll or a
+# blank state. Issue #27: a failed stato_zona is often followed by a CU reboot
+# (blank state, then res=3), and zone requests right after recovery can trigger
+# another one. Status polling goes on as usual.
+_ZONE_PAUSE_POLLS = 3
+
 
 @dataclass
 class PolarisData:
@@ -75,6 +81,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         self._zone_refresh_index: int = 0
         self._zone_failures: dict[int, int] = {}
         self._poll_count: int = 0
+        self._zone_pause: int = 0
         # Serialize all TCP communications to the CU.
         # The Polaris CU has a very limited TCP stack and cannot handle
         # concurrent connections -- multiple simultaneous requests cause
@@ -143,6 +150,10 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             self._zone_refresh_index = idx + 1
 
         for zone in batch:
+            # 1s before every stato_zona, the first included: the CU may free its
+            # TCP slot slowly after the previous connection (stato_r or a zone,
+            # failed or not), and back-to-back connections fail (issue #27).
+            await asyncio.sleep(1)
             try:
                 async with asyncio.timeout(self.client.timeout + 1):
                     detail = await self.client.get_zone_detail(zone.zone_id)
@@ -157,13 +168,12 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
                 fails = self._zone_failures.get(zone.zone_id, 0) + 1
                 self._zone_failures[zone.zone_id] = fails
                 _LOGGER.warning(
-                    "[%s] Failed to fetch details for zone %d (%d/%d): %s",
-                    self.device_name, zone.zone_id, fails,
-                    _MAX_ZONE_FAILURES, err,
+                    "[%s] Failed to fetch details for zone %d (failure %d in a row), "
+                    "pausing zone requests for %d polls: %r",
+                    self.device_name, zone.zone_id, fails, _ZONE_PAUSE_POLLS, err,
                 )
-            # 1s spacing between stato_zona requests — runs even after
-            # a failure so the next request doesn't fire immediately.
-            await asyncio.sleep(1)
+                self._zone_pause = _ZONE_PAUSE_POLLS
+                break  # the CU may be rebooting: no more zones this poll
 
         if pending:
             remaining = len(pending) - len(batch)
@@ -185,6 +195,9 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         try:
             async with self._tcp_lock:
                 device, zones = await self.client.async_update()
+                if not zones and self.data and self.data.zones:
+                    # Default state a rebooting CU reports (issue #27): keep the last good data.
+                    raise PolarisApiError("CU reported no zones, probably rebooting")
 
                 # Incrementally fetch zone details (serranda/fancoil).
                 # stato_zona returns per-zone data not included in stato_r.
@@ -206,7 +219,10 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
                         for z in zones
                     }
                 elif zones and self.data is not None:
-                    await self._async_fetch_zone_details_incremental(zones)
+                    if self._zone_pause:
+                        self._zone_pause -= 1
+                    else:
+                        await self._async_fetch_zone_details_incremental(zones)
 
             self._poll_count += 1
 
@@ -267,11 +283,13 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
 
             return PolarisData(device=device, zones=zones)
 
-        except PolarisApiError as err:
-            raise UpdateFailed(f"Polaris error: {err}") from err
-        except TimeoutError as err:
-            raise UpdateFailed(f"Polaris timeout: {err}") from err
         except Exception as err:
+            # A failed poll usually means a busy or rebooting CU: rest it from stato_zona.
+            self._zone_pause = _ZONE_PAUSE_POLLS
+            if isinstance(err, PolarisApiError):
+                raise UpdateFailed(f"Polaris error: {err}") from err
+            if isinstance(err, TimeoutError):
+                raise UpdateFailed(f"Polaris timeout: {err}") from err
             _LOGGER.error(
                 "[%s] Error polling Polaris: %s",
                 self.device_name, err, exc_info=True,

@@ -2,6 +2,9 @@
 
 Tecnosystemi Polaris 5X HVAC zone controllers (CU), controlled over your local network (TCP), with an optional cloud fallback.
 
+> [!WARNING]
+> The local connection is unstable on some units: the CU can reboot or stop answering for several minutes while it is polled ([#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27)). The cloud connection is stable and is the safer choice for now.
+
 ## Network Requirements
 
 - Home Assistant and the Polaris CU must be on the same network.

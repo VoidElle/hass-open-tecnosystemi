@@ -84,7 +84,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 - **Connect timeout**: APK uses `1000ms`; our client wraps each command in `asyncio.wait_for(timeout=self.timeout)`
 - **Retry**: `retry_attempts=2`, `retry_delay=1.0s` — mirrors APK's `timeouttimes=3` / 500ms
 - Send: `writer.write(json.dumps(cmd).encode("utf-8")); await writer.drain()`
-- `res`: `1` = OK, `4` = CMD_NOT_FOUND. The library checks it only in `get_status` (`4` -> fall back to `stato`) and `get_zone_detail` (anything but `1`, missing included -> `PolarisApiError`); write commands ignore it
+- `res`: `1` = OK, `4` = CMD_NOT_FOUND. The library checks it only in `get_status` (`4` -> fall back to `stato`, remembered) and `get_zone_detail`: any other code raises `PolarisApiError` (no retry, like the app); write commands ignore it. After a failed poll, a failed `stato_zona` or a blank state (`zones=0` after zones were seen, raised as a failed poll), the coordinator skips `stato_zona` for `_ZONE_PAUSE_POLLS` (3) polls: issue #27, a failed `stato_zona` is often followed by a CU reboot
 - No IDP, no `frm` envelope — command key is `"c"` (not `"cmd"`)
 
 ### Command: Read state — `stato_r`
@@ -352,7 +352,8 @@ All Polaris entities extend `CoordinatorEntity` directly (not `BaseEntity`) and 
 | `res` | Meaning |
 |-------|---------|
 | `1` | OK |
-| `4` | CMD_NOT_FOUND — fall back `stato_r` -> `stato` |
+| `4` | CMD_NOT_FOUND: fall back `stato_r` -> `stato` (remembered by the client) |
+| `3` | Seen on `stato`/`stato_r` while the CU is busy or rebooting (issue #27): lasts 5-15 min, not retried (extra connections stress the CU) |
 | other | Error |
 | missing | Protocol error / wrong format |
 

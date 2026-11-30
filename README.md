@@ -5,7 +5,7 @@
   <p><em>Home Assistant integration for Tecnosystemi Pico and Polaris 5X devices</em></p>
   <br>
   <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.7.0-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
-  <a href="https://github.com/VoidElle/open-polaris-local-api"><img src="https://img.shields.io/badge/open--polaris--local--api-v2.0.1-blue?style=flat-square&logo=github" alt="open-polaris-local-api"></a>
+  <a href="https://github.com/VoidElle/open-polaris-local-api"><img src="https://img.shields.io/badge/open--polaris--local--api-v2.0.2-blue?style=flat-square&logo=github" alt="open-polaris-local-api"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/releases"><img src="https://img.shields.io/github/v/release/VoidElle/hass-open-tecnosystemi?style=flat-square&label=version" alt="version"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/blob/master/LICENSE"><img src="https://img.shields.io/github/license/VoidElle/hass-open-tecnosystemi?style=flat-square" alt="license"></a>
   <br>
@@ -25,6 +25,9 @@ Open Tecnosystemi is a Home Assistant integration that enables management of Tec
 - **Polaris 5X** - Local TCP-based HVAC zone controllers
 
 Both device families communicate **over your local network**. Both can also be set up through the Tecnosystemi cloud instead, for units Home Assistant cannot reach on the LAN.
+
+> [!WARNING]
+> **Polaris 5X: the local connection is unstable.** On some units, polling over the LAN makes the CU reboot or stop answering for several minutes ([#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27)). The **cloud connection is stable**: use it for Polaris until this is solved. The local protocol is used here in a way the official app never does (the app polls the LAN only when connected to the CU's own access point), and the maintainer owns only Pico devices. Tests, logs and pull requests from Polaris 5X owners are very welcome.
 
 ## Installation 📦
 ### Via the Marketplace (Recommended) ⭐
@@ -154,6 +157,7 @@ Ensure you have fully restarted Home Assistant after installing the integration.
 
 ### Polaris CU drops off the network
 The Polaris CU has a small network stack. If it goes offline often, or the official app stops seeing it while the integration runs, raise the polling interval with **Configure** (for example to 120 seconds).
+If it keeps rebooting or answering errors, switch to the cloud connection (see [#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27)).
 
 ### Changes not reflected in Home Assistant
 Each entry polls on a fixed interval (see [Changing settings after setup](#changing-settings-after-setup)). If an update seems delayed, you can force a refresh from **Developer Tools → Actions** by calling `homeassistant.update_entity` on the affected entity.
