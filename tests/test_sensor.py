@@ -29,8 +29,25 @@ class TestPicoTemperatureSensor:
     def test_unique_id(self, sensor, pico_coordinator):
         assert sensor.unique_id == f"{DOMAIN}_temperature_{pico_coordinator.family_name}"
 
-    def test_native_value(self, sensor, pico_coordinator):
+    def test_native_value_reads_room_value(self, sensor, pico_coordinator):
+        # The live reading follows the airflow; the room value does not.
+        pico_coordinator.data.sensors.temperature_celsius = 9.5
+        pico_coordinator.data.parameters.room_temperature = 19.1
+        assert sensor.native_value == 19.1
+
+    def test_native_value_zero_degrees_is_a_reading(self, sensor, pico_coordinator):
+        pico_coordinator.data.sensors.temperature_celsius = 9.5
+        pico_coordinator.data.parameters.room_temperature = 0.0
+        assert sensor.native_value == 0.0
+
+    def test_native_value_falls_back_to_live_reading(self, sensor, pico_coordinator):
         pico_coordinator.data.sensors.temperature = 22.5
+        pico_coordinator.data.sensors.temperature_celsius = 22.5
+        pico_coordinator.data.parameters.room_temperature = None
+        assert sensor.native_value == 22.5
+
+    def test_native_value_no_parameters(self, sensor, pico_coordinator):
+        pico_coordinator.data.parameters = None
         pico_coordinator.data.sensors.temperature_celsius = 22.5
         assert sensor.native_value == 22.5
 
@@ -39,6 +56,7 @@ class TestPicoTemperatureSensor:
         assert sensor.native_value is None
 
     def test_native_value_no_sensors(self, sensor, pico_coordinator):
+        pico_coordinator.data.parameters = None
         pico_coordinator.data.sensors = None
         assert sensor.native_value is None
 
@@ -51,8 +69,19 @@ class TestPicoHumiditySensor:
     def test_unique_id(self, sensor, pico_coordinator):
         assert sensor.unique_id == f"{DOMAIN}_humidity_{pico_coordinator.family_name}"
 
-    def test_native_value(self, sensor, pico_coordinator):
+    def test_native_value_reads_room_value(self, sensor, pico_coordinator):
+        pico_coordinator.data.sensors.humidity_percent = 37.2
+        pico_coordinator.data.parameters.room_humidity = 50.4
+        assert sensor.native_value == 50.4
+
+    def test_native_value_falls_back_to_live_reading(self, sensor, pico_coordinator):
         pico_coordinator.data.sensors.humidity = 55.0
+        pico_coordinator.data.sensors.humidity_percent = 55.0
+        pico_coordinator.data.parameters.room_humidity = None
+        assert sensor.native_value == 55.0
+
+    def test_native_value_no_parameters(self, sensor, pico_coordinator):
+        pico_coordinator.data.parameters = None
         pico_coordinator.data.sensors.humidity_percent = 55.0
         assert sensor.native_value == 55.0
 
@@ -62,6 +91,8 @@ class TestPicoHumiditySensor:
 
 
 class TestPicoAirQualitySensor:
+    """The CO2 entity (its unique ID keeps the historical "air_quality" name)."""
+
     @pytest.fixture
     def sensor(self, pico_coordinator):
         return PicoAirQualitySensor(pico_coordinator, 0)
@@ -69,12 +100,24 @@ class TestPicoAirQualitySensor:
     def test_unique_id(self, sensor, pico_coordinator):
         assert sensor.unique_id == f"{DOMAIN}_air_quality_{pico_coordinator.family_name}"
 
-    def test_native_value(self, sensor, pico_coordinator):
-        pico_coordinator.data.sensors.air_quality = 850
-        assert sensor.native_value == 850
+    def test_native_value_reads_room_co2(self, sensor, pico_coordinator):
+        # v_AirQ is an air quality index, not ppm: it must not be used.
+        pico_coordinator.data.sensors.air_quality = 2
+        pico_coordinator.data.parameters.room_co2 = 923
+        assert sensor.native_value == 923
 
-    def test_native_value_no_sensors(self, sensor, pico_coordinator):
-        pico_coordinator.data.sensors = None
+    def test_native_value_no_valid_reading(self, sensor, pico_coordinator):
+        # No fallback: there is no other CO2 value in ppm.
+        pico_coordinator.data.sensors.air_quality = 850
+        pico_coordinator.data.parameters.room_co2 = None
+        assert sensor.native_value is None
+
+    def test_native_value_no_parameters(self, sensor, pico_coordinator):
+        pico_coordinator.data.parameters = None
+        assert sensor.native_value is None
+
+    def test_native_value_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
         assert sensor.native_value is None
 
 
