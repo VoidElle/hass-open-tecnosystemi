@@ -265,15 +265,6 @@ class TestPolarisZoneDetailsIncremental:
         await detail_coordinator._async_update_data()
         mock_polaris_client.get_zone_detail.assert_not_called()
 
-    async def test_spacing_sleep_runs_after_failure(self, detail_coordinator, mock_polaris_client):
-        import custom_components.open_pico.polaris_coordinator as mod
-
-        del mock_polaris_client.session  # library without session(): one connection per request
-        mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1))
-        mock_polaris_client.get_zone_detail.side_effect = TimeoutError("no answer")
-        await detail_coordinator._async_update_data()
-        mod.asyncio.sleep.assert_awaited_with(1)
-
     async def test_poll_runs_inside_one_session(self, detail_coordinator, mock_polaris_client):
         """stato_r and stato_zona of a poll share one connection (issue #27)."""
         import custom_components.open_pico.polaris_coordinator as mod

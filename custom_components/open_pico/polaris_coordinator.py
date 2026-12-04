@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine
-from contextlib import AbstractAsyncContextManager, nullcontext
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 import logging
@@ -157,12 +157,6 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             self._zone_refresh_index = idx + 1
 
         for zone in batch:
-            # Without a shared connection, 1s before every stato_zona, the first
-            # included: the CU frees its TCP slot slowly after the previous
-            # connection, and back-to-back connections fail (issue #27).
-            # Inside a session the requests share one connection and need no gap.
-            if not self._session_supported:
-                await asyncio.sleep(1)
             try:
                 async with asyncio.timeout(self.client.timeout + 1):
                     detail = await self.client.get_zone_detail(zone.zone_id)
@@ -199,22 +193,6 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
 
     # ─── Main update ─────────────────────────────────────────────────
 
-    @property
-    def _session_supported(self) -> bool:
-        """Local clients that can send a poll's requests over one connection."""
-        return not self._cloud and hasattr(self.client, "session")
-
-    def _poll_session(self) -> AbstractAsyncContextManager[Any]:
-        """One TCP connection for stato_r and the zone requests of a poll.
-
-        The CU answers several commands on one connection reliably, while a new
-        connection opened right after the previous one closed times out and can
-        lock the CU up for tens of seconds (issue #27).
-        """
-        if self._session_supported:
-            return self.client.session()
-        return nullcontext()
-
     async def _async_update_data(self) -> PolarisData:
         """Poll the CU, retrying once after a pause if it did not answer."""
         try:
@@ -237,7 +215,10 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
     async def _async_poll(self) -> PolarisData:
         """Fetch device + zone data via local TCP."""
         try:
-            async with self._tcp_lock, self._poll_session():
+            # One TCP connection for stato_r and the zone requests of a poll: a new
+            # connection opened right after the previous one closed times out and can
+            # lock the CU up for tens of seconds (issue #27). The cloud has no session.
+            async with self._tcp_lock, (nullcontext() if self._cloud else self.client.session()):
                 device, zones = await self.client.async_update()
                 if not zones and self.data and self.data.zones:
                     # Default state a rebooting CU reports (issue #27): keep the last good data.
