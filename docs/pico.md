@@ -72,13 +72,17 @@ Setting the speed to 0% turns the device off.
 
 | Entity | Device Class | Unit | Notes |
 |--------|-------------|------|-------|
-| `sensor.<name>_temperature` | temperature | °C | |
-| `sensor.<name>_humidity` | humidity | % | |
-| `sensor.<name>_co2` | CO₂ | ppm | |
+| `sensor.<name>_temperature` | temperature | °C | Room value (`par_amb[0]`) |
+| `sensor.<name>_humidity` | humidity | % | Room value (`par_amb[1]`) |
+| `sensor.<name>_co2` | CO₂ | ppm | Room value (`par_amb[3]`), `unknown` without a valid reading |
 | `sensor.<name>_tvoc` | VOC | ppm | Icon changes with level |
 | `sensor.<name>_eco2` | CO₂ (eCO₂) | ppm | Icon changes with level |
 
-CO2, eCO2 and TVOC read 0 on models without the air quality sensor. They also read 0 on models with the sensor until a mode that turns it on is active (e.g. CO2 recovery). Disable these entities if you don't need them.
+Temperature, humidity and CO2 are the room values the device stores in `par_amb` (the official app reads humidity and CO2 from the same array). The device refreshes them while it extracts room air and holds them while it supplies outdoor air, so they stay steady in the alternating modes (the live readings swing between room air and incoming air at every airflow reversal). The room values are the last extraction readings, so in the alternating modes they can be up to about two minutes old. When `par_amb` has no value, temperature and humidity fall back to the live readings. This happens right after a reboot, and most of the time in Comfort Winter.
+
+CO2 is valid only when the raw value is between 30000 and 300000 (300 to 3000 ppm), the same rule as the official app. Outside that range, and on models without the CO2 sensor, the entity is `unknown`.
+
+eCO2 and TVOC read 0 on models without the air quality sensor. They also read 0 on models with the sensor until a mode that turns it on is active (e.g. CO2 recovery). Disable these entities if you don't need them.
 
 **TVOC icon thresholds** (ppm):
 - < 220: `mdi:air-filter` (Excellent)
