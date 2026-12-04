@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 import logging
@@ -44,6 +45,12 @@ _MAX_ZONE_FAILURES = 3
 # (blank state, then res=3), and zone requests right after recovery can trigger
 # another one. Status polling goes on as usual.
 _ZONE_PAUSE_POLLS = 3
+
+# Seconds before polling once more when the CU did not answer at all, so a
+# short busy spell does not mark every entity unavailable for a whole scan
+# interval. Not used for res=3 (CU rebooting): extra requests there only make
+# things worse (issue #27).
+_NO_ANSWER_RETRY_DELAY = 15
 
 
 @dataclass
@@ -150,10 +157,12 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             self._zone_refresh_index = idx + 1
 
         for zone in batch:
-            # 1s before every stato_zona, the first included: the CU may free its
-            # TCP slot slowly after the previous connection (stato_r or a zone,
-            # failed or not), and back-to-back connections fail (issue #27).
-            await asyncio.sleep(1)
+            # Without a shared connection, 1s before every stato_zona, the first
+            # included: the CU frees its TCP slot slowly after the previous
+            # connection, and back-to-back connections fail (issue #27).
+            # Inside a session the requests share one connection and need no gap.
+            if not self._session_supported:
+                await asyncio.sleep(1)
             try:
                 async with asyncio.timeout(self.client.timeout + 1):
                     detail = await self.client.get_zone_detail(zone.zone_id)
@@ -190,10 +199,45 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
 
     # ─── Main update ─────────────────────────────────────────────────
 
+    @property
+    def _session_supported(self) -> bool:
+        """Local clients that can send a poll's requests over one connection."""
+        return not self._cloud and hasattr(self.client, "session")
+
+    def _poll_session(self) -> AbstractAsyncContextManager[Any]:
+        """One TCP connection for stato_r and the zone requests of a poll.
+
+        The CU answers several commands on one connection reliably, while a new
+        connection opened right after the previous one closed times out and can
+        lock the CU up for tens of seconds (issue #27).
+        """
+        if self._session_supported:
+            return self.client.session()
+        return nullcontext()
+
     async def _async_update_data(self) -> PolarisData:
+        """Poll the CU, retrying once after a pause if it did not answer."""
+        try:
+            return await self._async_poll()
+        except UpdateFailed as err:
+            # Not on the first refresh: it runs inside the 30s setup timeout.
+            if (
+                self._cloud
+                or self.data is None
+                or not isinstance(err.__cause__, TimeoutError)
+            ):
+                raise
+            _LOGGER.debug(
+                "[%s] No answer from the CU, polling again in %ds",
+                self.device_name, _NO_ANSWER_RETRY_DELAY,
+            )
+        await asyncio.sleep(_NO_ANSWER_RETRY_DELAY)
+        return await self._async_poll()
+
+    async def _async_poll(self) -> PolarisData:
         """Fetch device + zone data via local TCP."""
         try:
-            async with self._tcp_lock:
+            async with self._tcp_lock, self._poll_session():
                 device, zones = await self.client.async_update()
                 if not zones and self.data and self.data.zones:
                     # Default state a rebooting CU reports (issue #27): keep the last good data.

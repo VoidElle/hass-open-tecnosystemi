@@ -116,11 +116,52 @@ class TestPolarisCoordinatorUpdateData:
         with pytest.raises(UpdateFailed, match="Polaris error"):
             await real_polaris_coordinator._async_update_data()
 
-    async def test_timeout_raises_update_failed(self, real_polaris_coordinator, mock_polaris_client):
+    async def test_timeout_raises_update_failed(self, real_polaris_coordinator, mock_polaris_client, monkeypatch):
+        """No answer twice in a row (with the delayed retry): the poll fails."""
+        import custom_components.open_pico.polaris_coordinator as mod
         from homeassistant.helpers.update_coordinator import UpdateFailed
+
+        monkeypatch.setattr(mod.asyncio, "sleep", AsyncMock())
         mock_polaris_client.async_update.side_effect = TimeoutError()
         with pytest.raises(UpdateFailed, match="timeout"):
             await real_polaris_coordinator._async_update_data()
+        assert mock_polaris_client.async_update.await_count == 2
+
+    async def test_no_answer_retried_once_after_delay(self, real_polaris_coordinator, mock_polaris_client, monkeypatch):
+        """A CU busy for a few seconds does not make the entities unavailable."""
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        sleep = AsyncMock()
+        monkeypatch.setattr(mod.asyncio, "sleep", sleep)
+        device, zones = make_polaris_device(), [make_polaris_zone()]
+        mock_polaris_client.async_update.side_effect = [TimeoutError(), (device, zones)]
+        result = await real_polaris_coordinator._async_update_data()
+        assert result.device is device
+        sleep.assert_any_await(mod._NO_ANSWER_RETRY_DELAY)
+
+    async def test_api_error_not_retried(self, real_polaris_coordinator, mock_polaris_client, monkeypatch):
+        """res=3 means a rebooting CU: no extra request."""
+        import custom_components.open_pico.polaris_coordinator as mod
+        from homeassistant.helpers.update_coordinator import UpdateFailed
+        from open_polaris_local_api import PolarisApiError
+
+        monkeypatch.setattr(mod.asyncio, "sleep", AsyncMock())
+        mock_polaris_client.async_update.side_effect = PolarisApiError("stato error: res=3")
+        with pytest.raises(UpdateFailed):
+            await real_polaris_coordinator._async_update_data()
+        assert mock_polaris_client.async_update.await_count == 1
+
+    async def test_first_refresh_not_retried(self, real_polaris_coordinator, mock_polaris_client, monkeypatch):
+        """The first refresh runs inside the 30s setup timeout: fail fast."""
+        import custom_components.open_pico.polaris_coordinator as mod
+        from homeassistant.helpers.update_coordinator import UpdateFailed
+
+        monkeypatch.setattr(mod.asyncio, "sleep", AsyncMock())
+        real_polaris_coordinator.data = None
+        mock_polaris_client.async_update.side_effect = TimeoutError()
+        with pytest.raises(UpdateFailed):
+            await real_polaris_coordinator._async_update_data()
+        assert mock_polaris_client.async_update.await_count == 1
 
     async def test_generic_error_raises_update_failed(self, real_polaris_coordinator, mock_polaris_client):
         from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -227,10 +268,35 @@ class TestPolarisZoneDetailsIncremental:
     async def test_spacing_sleep_runs_after_failure(self, detail_coordinator, mock_polaris_client):
         import custom_components.open_pico.polaris_coordinator as mod
 
+        del mock_polaris_client.session  # library without session(): one connection per request
         mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1))
         mock_polaris_client.get_zone_detail.side_effect = TimeoutError("no answer")
         await detail_coordinator._async_update_data()
         mod.asyncio.sleep.assert_awaited_with(1)
+
+    async def test_poll_runs_inside_one_session(self, detail_coordinator, mock_polaris_client):
+        """stato_r and stato_zona of a poll share one connection (issue #27)."""
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        calls = []
+        session = MagicMock()
+        session.__aenter__ = AsyncMock(side_effect=lambda *_: calls.append("open"))
+        session.__aexit__ = AsyncMock(side_effect=lambda *_: calls.append("close"))
+        mock_polaris_client.session = MagicMock(return_value=session)
+
+        async def update():
+            calls.append("stato_r")
+            return make_polaris_device(), _zones(1)
+
+        async def zone(_zone_id):
+            calls.append("stato_zona")
+            return {"res": 1, "shu": 1}
+
+        mock_polaris_client.async_update.side_effect = update
+        mock_polaris_client.get_zone_detail.side_effect = zone
+        await detail_coordinator._async_update_data()
+        assert calls == ["open", "stato_r", "stato_zona", "close"]
+        mod.asyncio.sleep.assert_not_awaited()
 
     async def test_hanging_zone_cut_by_per_zone_timeout(self, detail_coordinator, mock_polaris_client):
         import asyncio
