@@ -37,22 +37,6 @@ class TestMainCoordinatorProperties:
         real_pico_coordinator.data = None
         assert real_pico_coordinator.is_on is False
 
-    def test_temperature(self, real_pico_coordinator):
-        real_pico_coordinator.data.sensors.temperature = 23.4
-        assert real_pico_coordinator.temperature == 23.4
-
-    def test_temperature_no_data(self, real_pico_coordinator):
-        real_pico_coordinator.data = None
-        assert real_pico_coordinator.temperature == 0.0
-
-    def test_humidity(self, real_pico_coordinator):
-        real_pico_coordinator.data.sensors.humidity = 62.0
-        assert real_pico_coordinator.humidity == 62.0
-
-    def test_air_quality(self, real_pico_coordinator):
-        real_pico_coordinator.data.sensors.air_quality = 950
-        assert real_pico_coordinator.air_quality == 950
-
     def test_fan_speed(self, real_pico_coordinator):
         real_pico_coordinator.data.operating.speed_requested = 75
         assert real_pico_coordinator.fan_speed == 75

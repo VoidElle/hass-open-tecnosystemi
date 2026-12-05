@@ -17,6 +17,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from open_pico_local_api import ParameterArraysModel
 
 from .const import DOMAIN, POLARIS_COOLING_MODES
 from .base import BaseEntity
@@ -25,14 +26,13 @@ from .coordinator import MainCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 
-def _room_parameters(coordinator: MainCoordinator):
+def _room_parameters(coordinator: MainCoordinator) -> ParameterArraysModel | None:
     """Return the model holding the room values (par_amb), or None without data.
 
     The device refreshes par_amb while extracting room air and holds it while
     supplying outdoor air, so the room values do not follow the alternating airflow.
     """
-    data = coordinator.data
-    return getattr(data, "parameters", None) if data else None
+    return coordinator.data.parameters if coordinator.data else None
 
 
 async def async_setup_entry(

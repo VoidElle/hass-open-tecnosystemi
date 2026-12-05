@@ -34,6 +34,9 @@ def _make_stub(name: str, **attrs) -> types.ModuleType:
 class _PicoDeviceModel:
     pass
 
+class _ParameterArraysModel:
+    pass
+
 class _DeviceModeEnum:
     def __init__(self, value):
         self.value = value
@@ -59,6 +62,7 @@ class _PicoAutoDiscovery:
 pico_api_mod = _make_stub(
     "open_pico_local_api",
     PicoDeviceModel=_PicoDeviceModel,
+    ParameterArraysModel=_ParameterArraysModel,
     DeviceModeEnum=_DeviceModeEnum,
     TargetHumidityEnum=_TargetHumidityEnum,
     PicoClient=_PicoClient,

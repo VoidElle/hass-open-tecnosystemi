@@ -198,9 +198,6 @@ Returns the existing client if `device_id` is already registered.
 
 ```python
 coordinator.is_on          # bool
-coordinator.temperature    # float (v_tmpr)
-coordinator.humidity       # float (v_umd)
-coordinator.air_quality    # int (v_AirQ)
 coordinator.current_mode   # DeviceModeEnum | None
 coordinator.fan_speed      # int (operating.speed_requested, from spd_rich, %)
 coordinator.night_mode_enabled  # bool

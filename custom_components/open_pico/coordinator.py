@@ -140,21 +140,6 @@ class MainCoordinator(DataUpdateCoordinator):
         return self.data.is_on if self.data else False
 
     @property
-    def temperature(self) -> float:
-        """Get current temperature."""
-        return self.data.sensors.temperature if self.data else 0.0
-
-    @property
-    def humidity(self) -> float:
-        """Get current humidity."""
-        return self.data.sensors.humidity if self.data else 0.0
-
-    @property
-    def air_quality(self) -> int:
-        """Get air quality index."""
-        return self.data.sensors.air_quality if self.data else 0
-
-    @property
     def current_mode(self) -> DeviceModeEnum | None:
         """Get current operating mode."""
         return self.data.operating.mode if self.data else None
