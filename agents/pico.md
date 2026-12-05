@@ -3,9 +3,9 @@ name: pico
 description: Expert agent for the Pico ventilation/air quality device integration. Use when working on the UDP protocol, the cloud fallback (PicoCloudClient), PicoClientManager, SharedTransportManager, MainCoordinator, or any Pico entities (fan, sensor, switch, select, button, binary_sensor).
 ---
 
-# Open Tecnosystemi — Pico Device Integration
+# Pico Integration
 
-Home Assistant custom integration for Tecnosystemi **Pico** ventilation/air quality devices.  
+Home Assistant custom integration for Tecnosystemi **Pico** ventilation/air quality devices. Integration lives in `custom_components/open_pico/`; the UDP client and models come from the `open-pico-local-api` package (pinned in `manifest.json`), not from this repo.  
 Protocol: **local UDP**, listen port `40069`, send to device port `40070`. Optional **cloud fallback** (HTTPS, vendor backend) for devices not reachable on the LAN; see [Cloud fallback](#cloud-fallback-picocloudclient).
 
 ---
@@ -60,9 +60,9 @@ hass.data[DOMAIN] = {
 
 ---
 
-## Shared UDP Transport
+## Transport
 
-All Pico clients share **one UDP socket** — avoids port conflicts when multiple devices are present.
+All Pico clients share **one UDP socket**, which avoids port conflicts when multiple devices are present.
 
 ### Key classes
 | Class | File | Role |
@@ -76,18 +76,16 @@ Each device gets an allocated IDP range (`idp_range_start`, `idp_range_size=1000
 `SharedTransportManager.find_device_by_idp(idp)` routes responses to correct device queue.  
 IDP counter wraps within allocated range. On IDP sync failure: reset counter, retry up to `retry_attempts` times.
 
-### `PicoClientManager.create_client()` defaults
-```python
-timeout=5, retry_attempts=1, retry_delay=2.0, poll_jitter=2.0, device_port=40070
-device_id = f"pico_{ip.replace('.', '_')}"  # only when not passed; setup passes f"pico_{name_slug}"
-```
-Returns the existing client if `device_id` is already registered.
+### ACK handshake
+- Device sends ACK: `{"res": 99, "frm": "mst", "idp": <int>}`
+- Client must reply: `{"idp": <int>, "frm": "app", "res": 99}` then await status response
+- `_wait_for_response()` handles this: detects ACK -> waits for real response -> sends ACK reply
 
 ---
 
-## Protocol (`PicoClient`)
+## Protocol
 
-### Commands (all `cmd: "upd_pico"` or `cmd: "stato_sync"`)
+All commands are `cmd: "upd_pico"` or `cmd: "stato_sync"`.
 
 **Get status:**
 ```json
@@ -133,14 +131,9 @@ Returns the existing client if `device_id` is already registered.
 ```
 `man_reset[0] = 1` resets filter maintenance (index 0 only). Read current `man` array from status first.
 
-### ACK handshake
-- Device sends ACK: `{"res": 99, "frm": "mst", "idp": <int>}`
-- Client must reply: `{"idp": <int>, "frm": "app", "res": 99}` then await status response
-- `_wait_for_response()` handles this: detects ACK -> waits for real response -> sends ACK reply
-
 ---
 
-## Data Models
+## Data Models (`open-pico-local-api` package)
 
 ### `PicoDeviceModel` (from `stato_sync` response)
 Fields parsed in `PicoDeviceModel.from_dict(data)`:
@@ -187,11 +180,22 @@ Fields parsed in `PicoDeviceModel.from_dict(data)`:
 
 ---
 
-## Coordinator (`MainCoordinator`)
+## Client (`open-pico-local-api` package)
 
+### `PicoClientManager.create_client()` defaults
+```python
+timeout=5, retry_attempts=1, retry_delay=2.0, poll_jitter=2.0, device_port=40070
+device_id = f"pico_{ip.replace('.', '_')}"  # only when not passed; setup passes f"pico_{name_slug}"
+```
+Returns the existing client if `device_id` is already registered.
+
+---
+
+## Coordinator (`coordinator.py`)
+
+### `MainCoordinator`
 `coordinator.data` is `PicoDeviceModel | None`. `update_interval`: 5 s (`DEFAULT_SCAN_INTERVAL`) for local entries, `scan_interval` from the entry for cloud ones. All control methods call the client then `_refresh_after_command()` (sleeps `command_delay`, 0 for local entries, then `async_refresh()`).
 
-### Convenience properties
 ```python
 coordinator.is_on          # bool
 coordinator.temperature    # float (v_tmpr)
@@ -238,7 +242,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 - `MainCoordinator(..., scan_interval=entry.data.get("scan_interval", CLOUD_SCAN_INTERVAL), command_delay=entry.data.get("command_delay", CLOUD_COMMAND_DELAY))`. Defaults 30 s / 3 s; the user sets both in the `pico_cloud_device` step (10-300 s step 5, 0-30 s), same pattern as Polaris `scan_interval`
 - Unload: `client.disconnect()` (closes the aiohttp session); manager shutdown counts only local Pico entries
 
-### Status and commands
+### Cloud behaviour (status and commands)
 - `get_status()` -> `GET GetPICOState`. `ResDescr` = backend `frm:"db"` record (control fields only) + `lastpk` (JSON string of the device's last `stato_sync`). The library decodes `lastpk` and lets it win; flat fields only fill missing keys. Result is a normal `PicoDeviceModel`, same values as local: sensors, `par_rt`/`par_mm`, `memfree`, `is_led_state_on` are real
 - The flat db fields alone give sensors at `0` and an off LED read as on (db encodes `led_on_off_breve` off as `0`, device sends `2`). Keep the `open-pico-local-api` pin on a version with the `lastpk` merge, and never add integration-side workarounds for these
 - `data.device_info.name` is the name stored on the device (account name is in `raw_data["name"]`). Entities use `coordinator.device_name` (entry name), so this does not matter here
@@ -277,8 +281,8 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 
 ## Adding a New Platform
 
-1. Create `custom_components/open_pico/<platform>.py`
-2. `async_setup_entry(hass, entry, async_add_entities)`: skip unless `entry.data.get("device_type", "pico") == "pico"`, then read `hass.data[DOMAIN][entry.entry_id]["coordinator"]`
+1. Create `custom_components/open_pico/<platform>.py` (or extend a shared one: `sensor.py` / `binary_sensor.py` branch on `device_type`)
+2. `async_setup_entry(hass, entry, async_add_entities)`: skip unless `entry.data.get("device_type") == "pico"`, then read `hass.data[DOMAIN][entry.entry_id]["coordinator"]`
 3. Entity class extends `BaseEntity`; `unique_id` = `f"{DOMAIN}_{type}_{coordinator.family_name}"`
 4. Add to `PICO_PLATFORMS` list in `__init__.py`
 5. Add translation keys to `translations/en.json` and `translations/it.json`
@@ -287,5 +291,5 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 
 ## Development & Testing
 
-- Automated tests: `tests/` (pytest, `pytest.ini`, deps in `requirements_test.txt`). Add/extend the matching `tests/test_<platform>.py`
+- Automated tests: `tests/` (pytest, `pytest.ini`, deps in `requirements_test.txt`). Add/extend the matching `tests/test_<module>.py` (Pico: `test_coordinator.py`, `test_pico_manager.py`, `test_<platform>.py`)
 - Manual: install at `custom_components/open_pico/` (folder name = domain), restart HA, add the device via the UI, check logs (entries are created with `verbose: True`)
