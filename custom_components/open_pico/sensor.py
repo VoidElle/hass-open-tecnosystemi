@@ -25,6 +25,16 @@ from .coordinator import MainCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 
+def _room_parameters(coordinator: MainCoordinator):
+    """Return the model holding the room values (par_amb), or None without data.
+
+    The device refreshes par_amb while extracting room air and holds it while
+    supplying outdoor air, so the room values do not follow the alternating airflow.
+    """
+    data = coordinator.data
+    return getattr(data, "parameters", None) if data else None
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -68,7 +78,10 @@ class PicoTemperatureSensor(BaseEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the state of the sensor."""
+        """Return the room temperature (par_amb), or the live reading if there is none."""
+        parameters = _room_parameters(self.coordinator)
+        if parameters is not None and parameters.room_temperature is not None:
+            return parameters.room_temperature
         if not self.coordinator.data or not self.coordinator.data.sensors or self.coordinator.data.sensors.temperature is None:
             return None
         return self.coordinator.data.sensors.temperature_celsius
@@ -91,14 +104,21 @@ class PicoHumiditySensor(BaseEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the state of the sensor."""
+        """Return the room humidity (par_amb), or the live reading if there is none."""
+        parameters = _room_parameters(self.coordinator)
+        if parameters is not None and parameters.room_humidity is not None:
+            return parameters.room_humidity
         if not self.coordinator.data or not self.coordinator.data.sensors or self.coordinator.data.sensors.humidity is None:
             return None
         return self.coordinator.data.sensors.humidity_percent
 
 
 class PicoAirQualitySensor(BaseEntity, SensorEntity):
-    """Representation of a Pico Air Quality (CO2) Sensor."""
+    """Representation of a Pico CO2 Sensor.
+
+    The class name, translation key and unique ID still say "air quality"
+    so existing entities keep their ID and history.
+    """
 
     _attr_translation_key = "air_quality"
     _attr_device_class = SensorDeviceClass.CO2
@@ -114,10 +134,9 @@ class PicoAirQualitySensor(BaseEntity, SensorEntity):
 
     @property
     def native_value(self) -> int | None:
-        """Return the state of the sensor."""
-        if not self.coordinator.data or not self.coordinator.data.sensors or self.coordinator.data.sensors.air_quality is None:
-            return None
-        return self.coordinator.data.sensors.air_quality
+        """Return the room CO2 in ppm, or None while the device has no valid reading."""
+        parameters = _room_parameters(self.coordinator)
+        return parameters.room_co2 if parameters is not None else None
 
 
 class PicoTVOCSensor(BaseEntity, SensorEntity):

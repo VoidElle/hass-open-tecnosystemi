@@ -71,7 +71,7 @@ Like the official app, some Pico controls only work in certain operating modes:
 - **Fan speed** and **Night mode**: Heat Recovery, Extraction, Immission, Comfort Summer, Comfort Winter. In the other modes, and while night mode is on, the fan entity shows only on/off.
 - **Target humidity**: Humidity Recovery, Humidity Extraction, Humidity/CO2 Recovery, Humidity/CO2 Extraction. In the other modes the entity is unavailable.
 
-CO2, eCO2 and TVOC read 0 on models without the air quality sensor. They also read 0 on models with the sensor until a mode that turns it on is active. The backend reports both cases the same way, so these entities are always created. Disable them in Home Assistant if you don't need them.
+Temperature, humidity and CO2 are the room values the device stores in `par_amb` (the official app reads humidity and CO2 from the same array). The device refreshes them while it extracts room air and holds them while it supplies outdoor air, so they stay steady in the alternating modes. CO2 is `unknown` on models without the CO2 sensor, and whenever the sensor has no valid reading (the app shows a refresh icon in that case). eCO2 and TVOC read 0 on models without the air quality sensor. They also read 0 on models with the sensor until a mode that turns it on is active. The backend reports both cases the same way, so these entities are always created. Disable them in Home Assistant if you don't need them.
 
 ### Polaris 5X
 - 🌐 **Local TCP Communication**: Direct device control on port 1235, no cloud or internet required

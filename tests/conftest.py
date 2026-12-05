@@ -192,6 +192,19 @@ def make_device_info(
     return info
 
 
+def make_pico_parameters(
+    room_temperature: float | None = 22.5,
+    room_humidity: float | None = 55.0,
+    room_co2: int | None = 850,
+):
+    """Return a mock PicoDeviceModel.parameters with the room values (par_amb)."""
+    parameters = MagicMock()
+    parameters.room_temperature = room_temperature
+    parameters.room_humidity = room_humidity
+    parameters.room_co2 = room_co2
+    return parameters
+
+
 def make_pico_device_model(
     is_on: bool = True,
     support_fan_speed_control: bool = True,
@@ -200,6 +213,7 @@ def make_pico_device_model(
     sensors=None,
     operating=None,
     device_info=None,
+    parameters=None,
 ):
     model = MagicMock()
     model.is_on = is_on
@@ -207,6 +221,7 @@ def make_pico_device_model(
     model.support_night_mode_toggle = support_night_mode_toggle
     model.support_target_humidity_selection = support_target_humidity_selection
     model.sensors = sensors or make_pico_sensors()
+    model.parameters = parameters or make_pico_parameters()
     model.operating = operating or make_pico_operating()
     model.device_info = device_info or make_device_info()
     return model

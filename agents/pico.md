@@ -273,9 +273,16 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 | SWITCH | `PicoLEDStatusSwitch` | `led_status_<family_name>` | `led_on_off_breve: 1=ON, 2=OFF` |
 | SELECT | `PicoTargetHumiditySelect` | `target_humidity_<family_name>` | `available` gated by `supports_target_humidity` |
 | SELECT | `PicoPresetModeSelect` | `preset_mode_<family_name>` | All 12 modes |
-| SENSOR | `PicoTemperatureSensor` etc. | see sensor.py | Temperature, humidity, AirQ, TVOC, eCO2 |
+| SENSOR | `PicoTemperatureSensor` etc. | see sensor.py | Temperature, humidity, CO2 (room values from `par_amb`, see below), TVOC, eCO2 |
 | BUTTON | `PicoMaintenanceResetButton` | `reset_maintenance_<family_name>` | `available` only when `needs_clean_filters_maintenance` |
 | BINARY_SENSOR | `PicoMaintenanceBinarySensor` | `filter_maintenance_<family_name>` | `PROBLEM` class; reads `man[0]` |
+
+### Room sensors (`par_amb`)
+- The library (`open-pico-local-api` >= 2.8.0) parses `par_amb` on `data.parameters`: `room_temperature`, `room_humidity`, `room_co2`. Each is `None` without a valid value. Never parse the array in the integration
+- The device refreshes `par_amb` while extracting room air and holds it while supplying outdoor air. `v_tmpr` / `v_umd` are the live readings and swing at every airflow reversal in the alternating modes, so the temperature and humidity entities read the room values and use the live readings only as a fallback
+- The fallback matters after a reboot and in Comfort Winter, where `par_amb` is `-999` except for under a minute about once an hour
+- CO2 entity (`PicoAirQualitySensor`, unique ID `air_quality_<family_name>` kept for history): `room_co2`, no fallback. `v_AirQ` is not ppm, do not use it for CO2
+- `parameters.external` (`par_ext`) is measured on air that already crossed the heat exchanger: not outdoor air, do not expose it as such
 
 ---
 
