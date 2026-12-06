@@ -33,6 +33,9 @@ class MainCoordinator(DataUpdateCoordinator):
         self.device_id = client.device_id
         self.device_name = device_name
 
+        # Read once at setup (pico_info / cloud config); None when the device did not return it
+        self.serial: str | None = None
+
         # Track consecutive failures for IDP reset
         self._consecutive_failures = 0
         self._max_failures_before_reset = 3

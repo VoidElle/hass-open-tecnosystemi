@@ -106,6 +106,35 @@ class TestSetupPicoEntry:
         manager_cls.assert_not_called()
         assert coord_cls.call_args.kwargs == {"scan_interval": 30, "command_delay": 3}
 
+    async def test_reads_serial_once_at_setup(self, mock_hass, mock_pico_client):
+        from custom_components.open_pico import _setup_pico_entry
+
+        mock_hass.data = {DOMAIN: {}}
+        coordinator = MagicMock(last_update_success=True, async_refresh=AsyncMock())
+        with (
+            patch("custom_components.open_pico.PicoCloudClient", return_value=mock_pico_client),
+            patch("custom_components.open_pico.MainCoordinator", return_value=coordinator),
+        ):
+            await _setup_pico_entry(mock_hass, make_cloud_entry())
+
+        mock_pico_client.get_serial.assert_awaited_once()
+        assert coordinator.serial == "ABC123"
+
+    async def test_serial_failure_does_not_block_setup(self, mock_hass, mock_pico_client):
+        from custom_components.open_pico import _setup_pico_entry
+
+        mock_hass.data = {DOMAIN: {}}
+        mock_pico_client.get_serial.side_effect = TimeoutError("no pico_info")
+        coordinator = MagicMock(last_update_success=True, async_refresh=AsyncMock(), serial=None)
+        with (
+            patch("custom_components.open_pico.PicoCloudClient", return_value=mock_pico_client),
+            patch("custom_components.open_pico.MainCoordinator", return_value=coordinator),
+        ):
+            result = await _setup_pico_entry(mock_hass, make_cloud_entry())
+
+        assert result is coordinator
+        assert coordinator.serial is None
+
     async def test_cloud_uses_entry_intervals(self, mock_hass, mock_pico_client):
         from custom_components.open_pico import _setup_pico_entry
 

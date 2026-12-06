@@ -40,6 +40,7 @@ class BaseEntity(CoordinatorEntity):
                 identifiers={(DOMAIN, self.coordinator.family_name)},
                 name=self.coordinator.device_name,
                 manufacturer="Tecnosystemi",
+                serial_number=self.coordinator.serial,
             )
 
         device_info = self.coordinator.data.device_info
@@ -50,6 +51,7 @@ class BaseEntity(CoordinatorEntity):
             manufacturer="Tecnosystemi",
             model=f"Model {device_info.model}",
             sw_version=device_info.firmware_version,
+            serial_number=self.coordinator.serial,
         )
 
     @property

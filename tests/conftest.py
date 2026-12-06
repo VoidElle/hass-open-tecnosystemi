@@ -316,6 +316,7 @@ def mock_pico_client():
     client.connect = AsyncMock()
     client.disconnect = AsyncMock()
     client.get_status = AsyncMock(return_value=make_pico_device_model())
+    client.get_serial = AsyncMock(return_value="ABC123")
     client.turn_on = AsyncMock()
     client.turn_off = AsyncMock()
     client.change_operating_mode = AsyncMock()

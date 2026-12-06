@@ -152,6 +152,13 @@ async def _setup_pico_entry(hass: HomeAssistant, entry: ConfigEntry) -> MainCoor
             f"Initial refresh failed for Pico {ip}: {coordinator.last_exception}"
         )
 
+    # The serial never changes: read it once. Missing serial must not block setup.
+    try:
+        async with asyncio.timeout(15):
+            coordinator.serial = await client.get_serial()
+    except Exception as err:
+        _LOGGER.warning("Could not read the serial number of Pico %s: %s", ip, err)
+
     return coordinator
 
 
