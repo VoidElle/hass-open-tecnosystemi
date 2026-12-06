@@ -47,3 +47,17 @@ class TestPicoMaintenanceResetButton:
         mock_pico_client.reset_maintenance.side_effect = RuntimeError("fail")
         # Should not raise — error is logged
         await button.async_press()
+
+
+class TestPicoDeviceInfoSerial:
+    def test_serial_number_from_coordinator(self, button, pico_coordinator):
+        pico_coordinator.serial = "ABC123"
+        assert button.device_info["serial_number"] == "ABC123"
+
+    def test_serial_number_before_first_data(self, button, pico_coordinator):
+        pico_coordinator.serial = "ABC123"
+        pico_coordinator.data = None
+        assert button.device_info["serial_number"] == "ABC123"
+
+    def test_serial_number_none_when_unknown(self, button):
+        assert button.device_info["serial_number"] is None

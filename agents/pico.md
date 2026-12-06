@@ -259,7 +259,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 - Extends `CoordinatorEntity[MainCoordinator]`
 - `_attr_has_entity_name = True`
 - `available`: `coordinator.last_update_success and coordinator.data is not None`
-- `device_info`: identifiers `(DOMAIN, coordinator.family_name)`, name `coordinator.device_name` (entry name, not `data.device_info.name`), manufacturer `"Tecnosystemi"`, model `f"Model {device_info.model}"`, sw_version `device_info.firmware_version`
+- `device_info`: identifiers `(DOMAIN, coordinator.family_name)`, name `coordinator.device_name` (entry name, not `data.device_info.name`), manufacturer `"Tecnosystemi"`, model `f"Model {device_info.model}"`, sw_version `device_info.firmware_version`, serial_number `coordinator.serial` (read once at setup with `client.get_serial()`: `pico_info` locally, the configured serial in cloud; `None` if it failed, setup goes on)
 - `unique_id` pattern: `f"{DOMAIN}_{entity_type}_{coordinator.family_name}"` (`family_name` = slug of the entry name, e.g. `living_room_pico`)
 
 ### Platform summary
