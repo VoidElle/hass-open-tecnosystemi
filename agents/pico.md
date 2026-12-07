@@ -16,7 +16,7 @@ No YAML. Every device is one config entry created in **Settings -> Devices & Ser
 
 Local entry data: `device_type: "pico"`, `ip`, `pin`, `name`, `local_port` (40069), `verbose`. Cloud entry data: see [Entry data](#entry-data).
 
-Config entry unique ID: `pico_<name_slug>` (`_abort_if_unique_id_configured` prevents duplicates). Every step that creates an entry validates connectivity first.
+Config entry unique ID: `pico_<name_slug>` (`_abort_if_unique_id_configured` prevents duplicates). Every step that creates an entry validates connectivity first. For a local Pico that is `_check_pico_local`: `get_status()` and then `client.check_pin()`, because the device answers `stato_sync` whatever the PIN and only refuses commands (`res: 2`). A wrong PIN returns `invalid_pin`; a device that does not answer `check_pin` is accepted.
 
 ---
 

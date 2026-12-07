@@ -31,6 +31,19 @@ _LOGGER = logging.getLogger(__name__)
 # ─── Connection checks (shared by setup and reconfigure) ─────────────
 # Each returns an errors["base"] key, or None when the device answered.
 
+async def _pico_pin_accepted(client, ip: str) -> bool:
+    """Return False only when the device says the PIN is wrong.
+
+    A device that does not answer check_pin cannot tell us either way, so it does
+    not block the setup: it already answered get_status().
+    """
+    try:
+        return bool(await asyncio.wait_for(client.check_pin(), timeout=15))
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Pico %s did not answer the PIN check, skipping it: %s", ip, err)
+        return True
+
+
 async def _check_pico_local(ip: str, pin: str, device_id: str) -> str | None:
     from open_pico_local_api import PicoClient  # noqa: PLC0415
 
@@ -40,6 +53,10 @@ async def _check_pico_local(ip: str, pin: str, device_id: str) -> str | None:
         client = PicoClient(ip=ip, pin=pin, device_id=device_id, timeout=10)
         await asyncio.wait_for(client.connect(), timeout=15)
         await asyncio.wait_for(client.get_status(), timeout=15)
+        # get_status() proves nothing about the PIN: the device answers a status read
+        # whatever PIN it gets, and only refuses commands. Ask it to check the PIN.
+        if not await _pico_pin_accepted(client, ip):
+            return "invalid_pin"
     except asyncio.TimeoutError:
         return "timeout"
     except Exception as err:  # noqa: BLE001

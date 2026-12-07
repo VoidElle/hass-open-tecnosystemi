@@ -152,7 +152,8 @@ Ensure you have fully restarted Home Assistant after installing the integration.
 
 ### Wrong PIN / authentication failure
 - Double-check the PIN in the device's own app or manual.
-- Setup and **Reconfigure** test the PIN and show **Wrong PIN** when the device rejects it (cloud entries and local Polaris; a local Pico with a wrong PIN shows a connection error).
+- Setup and **Reconfigure** test the PIN and show **Wrong PIN** when the device rejects it. A local Pico answers status reads whatever the PIN, so its PIN is tested with the device's own PIN check.
+- Symptom of a wrong PIN on a local Pico entry created with an older version: the sensors show live values, but every command (mode, LED, speed) goes back to the old state within a second. Fix it with **Reconfigure**.
 - If the PIN of an existing entry changed, update it with **Reconfigure** instead of re-adding the device.
 
 ### Polaris CU drops off the network
