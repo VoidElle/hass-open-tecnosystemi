@@ -132,6 +132,66 @@ class TestStepPicoManual:
         assert call_kwargs["errors"]["base"] == "cannot_connect"
 
 
+class TestPicoLocalPinCheck:
+    """_check_pico_local: get_status() works with any PIN, so the PIN is checked on its own."""
+
+    @staticmethod
+    def _client(check_pin):
+        client = MagicMock()
+        client.connect = AsyncMock()
+        client.get_status = AsyncMock()
+        client.disconnect = AsyncMock()
+        client.check_pin = check_pin
+        return client
+
+    async def _check(self, client):
+        from custom_components.open_pico.config_flow import _check_pico_local
+
+        with patch("open_pico_local_api.PicoClient", return_value=client):
+            return await _check_pico_local("192.168.1.50", "1234", "pico_test_cfgflow")
+
+    async def test_right_pin_passes(self):
+        client = self._client(AsyncMock(return_value=True))
+        assert await self._check(client) is None
+        client.check_pin.assert_awaited_once()
+        client.disconnect.assert_awaited_once()
+
+    async def test_wrong_pin_is_rejected(self):
+        client = self._client(AsyncMock(return_value=False))
+        assert await self._check(client) == "invalid_pin"
+        client.disconnect.assert_awaited_once()
+
+    async def test_no_answer_to_pin_check_does_not_block(self):
+        client = self._client(AsyncMock(side_effect=TimeoutError("no reply")))
+        assert await self._check(client) is None
+
+    async def test_pin_not_checked_when_device_unreachable(self):
+        client = self._client(AsyncMock(return_value=True))
+        client.get_status = AsyncMock(side_effect=OSError("refused"))
+        assert await self._check(client) == "cannot_connect"
+        client.check_pin.assert_not_awaited()
+
+    async def test_manual_step_shows_invalid_pin(self):
+        flow = _make_flow()
+        with patch("open_pico_local_api.PicoClient", return_value=self._client(AsyncMock(return_value=False))):
+            await flow.async_step_pico_manual({"ip": "192.168.1.50", "pin": "0000", "name": "Test Pico"})
+        flow.async_create_entry.assert_not_called()
+        assert flow.async_show_form.call_args[1]["errors"]["base"] == "invalid_pin"
+
+    async def test_reconfigure_keeps_entry_on_wrong_pin(self):
+        flow = _make_flow()
+        entry = MagicMock(data={"device_type": "pico", "ip": "192.168.1.50", "pin": "1234", "name": "Test Pico"})
+        entry.entry_id = "abc"
+        flow._get_reconfigure_entry = MagicMock(return_value=entry)
+        flow._ip_in_use = MagicMock(return_value=False)
+        flow.async_update_and_abort = MagicMock(return_value={"type": "abort"})
+        flow.async_show_form = MagicMock(return_value={"type": "form"})
+        with patch("open_pico_local_api.PicoClient", return_value=self._client(AsyncMock(return_value=False))):
+            await flow.async_step_reconfigure({"ip": "192.168.1.50", "pin": "0000"})
+        flow.async_update_and_abort.assert_not_called()
+        assert flow.async_show_form.call_args.kwargs["errors"]["base"] == "invalid_pin"
+
+
 # ─── Step: pico_scan ─────────────────────────────────────────────────────────
 
 class TestStepPicoScan:
