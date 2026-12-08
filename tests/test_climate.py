@@ -33,8 +33,8 @@ class TestPolarisMainClimateAttributes:
 
     def test_temperature_controls(self, main_climate):
         assert main_climate.target_temperature_step == 1.0
-        assert main_climate.min_temp == 10.0
-        assert main_climate.max_temp == 35.0
+        assert main_climate.min_temp == 18.0
+        assert main_climate.max_temp == 30.0
 
     def test_unique_id(self, main_climate, polaris_coordinator):
         assert main_climate.unique_id == f"polaris_{polaris_coordinator.serial}_main"
@@ -140,7 +140,7 @@ class TestPolarisMainClimateTargetTemp:
 
 class TestPolarisMainClimateControl:
     @pytest.mark.parametrize("requested,expected", [
-        (10.0, 10.0), (23.0, 23.0), (35.0, 35.0),
+        (18.0, 18.0), (23.0, 23.0), (30.0, 30.0),
         (22.5, 23.0), (23.5, 24.0), (24.5, 25.0),
         (22.4, 22.0), (22.6, 23.0),
     ])

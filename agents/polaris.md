@@ -337,7 +337,7 @@ _HVAC_TO_CU = {
 - HVAC modes: `OFF, HEAT, COOL, DRY, FAN_ONLY`
 - `target_temperature`: `dev.t_can` (CU setpoint, °C; preserve fractional values)
 - No measured `current_temperature` is reported
-- `target_temperature_step`: `1.0`, min `10.0`, max `35.0`
+- `target_temperature_step`: `1.0`, min `18.0`, max `30.0`
 - Master climate writes snap to whole °C with half-up rounding (`22.5 -> 23`); reads preserve device precision. Zone writes and coordinator forwarding are unchanged.
 - `async_set_temperature` -> `coordinator.async_set_temperature(temperature)` -> `client.update_cu(t_can=temperature)` under the command lock, then settle and refresh; no power/mode overrides or optimistic cache writes
 - `async_set_hvac_mode(OFF)` -> `coordinator.async_turn_off()`
