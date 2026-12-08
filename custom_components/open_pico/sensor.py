@@ -27,6 +27,7 @@ from open_pico_local_api import ParameterArraysModel
 from .const import DOMAIN, POLARIS_COOLING_MODES
 from .base import BaseEntity
 from .coordinator import MainCoordinator
+from .polaris_coordinator import PolarisCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,6 +71,7 @@ async def async_setup_entry(
         for zone in zones:
             entities.append(PolarisZoneTemperatureSensor(coordinator, zone.zone_id))
             entities.append(PolarisZoneHumiditySensor(coordinator, zone.zone_id))
+            entities.append(PolarisZoneDamperSensor(coordinator, zone.zone_id))
         async_add_entities(entities)
 
 
@@ -524,6 +526,86 @@ class PolarisZoneHumiditySensor(CoordinatorEntity, SensorEntity):
         return {
             "identifiers": {(DOMAIN, f"polaris_{self._coordinator.serial}")},
             "name": dev.name if dev else f"Polaris {self._coordinator.serial}",
+            "manufacturer": "Tecnosystemi",
+            "model": "Polaris 5X",
+        }
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self.async_write_ha_state()
+
+
+class PolarisZoneDamperSensor(CoordinatorEntity, SensorEntity):
+    """Read-only damper opening, estimated using the Polaris default levels."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfRatio.PERCENTAGE
+    _attr_suggested_display_precision = 0
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: PolarisCoordinator, zone_id: int) -> None:
+        """Initialize a sensor for each climate zone, even before details arrive."""
+        super().__init__(coordinator)
+        self._zone_id = zone_id
+        self._attr_unique_id = f"polaris_{coordinator.serial}_zone_{zone_id}_damper"
+
+    @property
+    def _zone(self):
+        if not self.coordinator.data:
+            return None
+        return next(
+            (zone for zone in self.coordinator.data.zones if zone.zone_id == self._zone_id),
+            None,
+        )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._zone is not None
+
+    @property
+    def name(self) -> str:
+        zone = self._zone
+        zone_name = zone.name.strip() if zone else f"Zone {self._zone_id}"
+        return f"{zone_name} Damper"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the reported opening, not the requested or automatic setpoint.
+
+        The low nibble holds the position; higher bits include the Auto flag.
+        Percentages assume factory settings, not a measured physical angle.
+        """
+        zone = self._zone
+        if zone is None:
+            return None
+        detail = self.coordinator.zone_details.get(self._zone_id, {})
+        value = detail.get("shu", zone.serranda)
+        if value == -1 and detail.get("EV_set", -1) >= 0:
+            # MiniDiscovery uses EV for the damper. Without EV_set, EV may
+            # instead describe an ordinary valve, so do not infer an opening.
+            value = detail.get("EV", -1)
+        if value is None or value < 0:
+            return None
+        return {0: 0, 1: 33, 2: 67, 3: 100}.get(value & 0x0F)
+
+    @property
+    def icon(self) -> str:
+        """Distinguish closed, partially open, fully open and unknown states."""
+        value = self.native_value
+        if value is None:
+            return "mdi:help-circle-outline"
+        if value == 0:
+            return "mdi:valve-closed"
+        if value == 100:
+            return "mdi:valve-open"
+        return "mdi:valve"
+
+    @property
+    def device_info(self):
+        dev = self.coordinator.data.device if self.coordinator.data else None
+        return {
+            "identifiers": {(DOMAIN, f"polaris_{self.coordinator.serial}")},
+            "name": dev.name if dev else f"Polaris {self.coordinator.serial}",
             "manufacturer": "Tecnosystemi",
             "model": "Polaris 5X",
         }

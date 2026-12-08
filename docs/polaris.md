@@ -100,6 +100,21 @@ The damper data is read from the CU a few zones at a time after setup, so the sw
 | `sensor.<name>_operating_mode` | CU mode: `heating`, `cooling`, `dehumidification`, `ventilation` |
 | `sensor.<name>_<zone_name>_temperature` | Zone temperature (°C) |
 | `sensor.<name>_<zone_name>_humidity` | Zone humidity (%) |
+| `sensor.<name>_<zone_name>_damper` | Read-only reported damper opening (%) |
+
+Each climate zone has a damper sensor. Reported levels `0`, `1`, `2`, and `3`
+are displayed as **0%, 33%, 67%, and 100%**, including while the damper is in
+Auto mode. These percentages are a convenience based on the Polaris 5X CU's
+default configuration, not measured physical openings: if the installer or user
+has changed the configured levels, the actual openings may differ. The sensor
+does not change the damper or its configuration. Icons distinguish closed,
+partially open, fully open, and unknown readings.
+
+The sensor uses the existing zone data and does not add polling requests. Local
+zone details arrive incrementally and are refreshed in rotation, so readings may
+be delayed. Missing or unsupported positions are shown as unknown, not closed.
+MiniDiscovery2X uses `EV` only when `EV_set` identifies it as a damper; the cloud
+does not provide this identification, so those cloud zones remain unknown.
 
 `sensor.<name>_operating_mode` also has these attributes: `operating_mode_id`, `is_cooling`, `is_off`, `firmware`, `serial`.
 
