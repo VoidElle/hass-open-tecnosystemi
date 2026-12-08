@@ -162,7 +162,7 @@ class PolarisDevice:
     is_off: bool        # ridotto: "off", full: "is_off"
     is_cooling: bool    # ridotto: "cl", full: "is_cool"
     operating_mode: int # ridotto: "cl_m", full: "cool_mod" (0 when heating)
-    t_can: int          # °C (parsed from t_can/tc × 10, stored as °C)
+    t_can: float        # °C setpoint (parsed from t_can/tc × 10, stored as °C)
     f_inv: int; f_est: int; ir_present: int; num_errors: int
 ```
 `PolarisDevice.is_on` = `not is_off`
@@ -194,7 +194,7 @@ Parsed via `PolarisZone.from_local(data)` — handles ridotto, full, and cloud P
 | `off` | `is_off` | machine off (0/1) |
 | `cl` | `is_cool` | cooling (0/1) |
 | `cl_m` | `cool_mod` | operating mode |
-| `tc` | `t_can` | canal temp × 10 |
+| `tc` | `t_can` | canal setpoint × 10 |
 | `fi` | `f_inv` | function winter |
 | `fe` | `f_est` | function summer |
 | `ir` | `ir_present` | IR present |

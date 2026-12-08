@@ -75,7 +75,7 @@ Temperature, humidity and CO2 are the room values the device stores in `par_amb`
 
 ### Polaris 5X
 - 🌐 **Local TCP Communication**: Direct device control on port 1235, no cloud or internet required
-- 🌡️ **Climate Entities**: Per-zone temperature control
+- 🌡️ **Climate Entities**: CU target temperature and per-zone temperature control
 - ❄️ **HVAC Modes**: Heating, Cooling (Raffrescamento, Deumidificazione, Ventilazione)
 - 💧 **Zone Sensors**: Temperature and humidity per zone
 - 📊 **Operating Mode**: Global CU operating mode sensor
