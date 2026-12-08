@@ -10,7 +10,7 @@
   "issue_tracker": "https://github.com/VoidElle/hass-open-tecnosystemi/issues",
   "requirements": [
     "open-pico-local-api==2.10.0",
-    "open-polaris-local-api==2.1.0"
+    "open-polaris-local-api==2.2.0"
   ],
   "single_config_entry": false,
   "version": "5.1.0"
