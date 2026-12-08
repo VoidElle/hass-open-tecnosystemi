@@ -351,7 +351,7 @@ _HVAC_TO_CU = {
   - `AUTO` = zone active (machine decides actual heat/cool/vent)
   - `OFF` = zone off — **other zones unaffected**
 - `hvac_mode`: `OFF` if zone or machine is off, else `AUTO`
-- `target_temperature_step`: `0.5`, min `10.0`, max `30.0`
+- `target_temperature_step`: `0.5`, min `10.0`, max `35.0` (app range; half-degree steps intentionally supported even though the app only allows whole degrees)
 - `current_temperature`: `zone.current_temp`
 - `target_temperature`: `zone.set_temp`
 - `current_humidity`: `zone.humidity`

@@ -264,7 +264,7 @@ class TestPolarisZoneClimateAttributes:
 
     def test_min_max_temp(self, zone_climate):
         assert zone_climate.min_temp == 10.0
-        assert zone_climate.max_temp == 30.0
+        assert zone_climate.max_temp == 35.0
 
 
 class TestPolarisZoneClimateState:
@@ -343,10 +343,11 @@ class TestPolarisZoneClimateControl:
         await zone_climate.async_set_hvac_mode(HVACMode.AUTO)
         polaris_coordinator.async_turn_zone_on.assert_called_once_with(1)
 
-    async def test_set_temperature(self, zone_climate, polaris_coordinator):
+    @pytest.mark.parametrize("temperature", [10.0, 10.5, 22.5, 30.5, 34.5, 35.0])
+    async def test_set_temperature(self, zone_climate, polaris_coordinator, temperature):
         polaris_coordinator.async_set_zone_temp = AsyncMock()
-        await zone_climate.async_set_temperature(temperature=22.5)
-        polaris_coordinator.async_set_zone_temp.assert_called_once_with(1, 22.5)
+        await zone_climate.async_set_temperature(temperature=temperature)
+        polaris_coordinator.async_set_zone_temp.assert_awaited_once_with(1, temperature)
 
     async def test_set_temperature_no_temp_arg(self, zone_climate, polaris_coordinator):
         polaris_coordinator.async_set_zone_temp = AsyncMock()
