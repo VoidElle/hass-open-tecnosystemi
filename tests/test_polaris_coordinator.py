@@ -1,6 +1,7 @@
 """Tests for PolarisCoordinator."""
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -70,6 +71,81 @@ class TestPolarisCoordinatorControl:
     async def test_set_heating_mode(self, real_polaris_coordinator, mock_polaris_client):
         await real_polaris_coordinator.async_set_heating_mode()
         mock_polaris_client.set_heating_mode.assert_called_once()
+
+
+class TestPolarisCoordinatorTemperature:
+    @pytest.mark.parametrize("coordinator_fixture,delay", [
+        ("real_polaris_coordinator", 1.0),
+        ("cloud_coordinator", 3),
+    ])
+    @pytest.mark.parametrize("temperature", [10.0, 23.5, 35.0])
+    async def test_set_temperature(self, request, monkeypatch, coordinator_fixture, delay, temperature):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        coord = request.getfixturevalue(coordinator_fixture)
+        events = []
+
+        async def send(**kwargs):
+            assert coord._tcp_lock.locked()
+            events.append("command")
+
+        async def settle(seconds):
+            assert seconds == delay
+            assert not coord._tcp_lock.locked()
+            events.append("settle")
+
+        coord.client.update_cu.side_effect = send
+        monkeypatch.setattr(mod.asyncio, "sleep", AsyncMock(side_effect=settle))
+        coord.async_request_refresh.side_effect = lambda: events.append("refresh")
+        old_target = coord.data.device.t_can
+
+        await coord.async_set_temperature(temperature)
+
+        coord.client.update_cu.assert_awaited_once_with(t_can=temperature)
+        assert events == ["command", "settle", "refresh"]
+        assert coord.data.device.t_can == old_target
+
+    async def test_waits_for_tcp_lock(self, real_polaris_coordinator, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        coord = real_polaris_coordinator
+        monkeypatch.setattr(mod.asyncio, "sleep", AsyncMock())
+        started = asyncio.Event()
+
+        async def set_temperature():
+            started.set()
+            await coord.async_set_temperature(23.5)
+
+        await coord._tcp_lock.acquire()
+        try:
+            task = asyncio.create_task(set_temperature())
+            await asyncio.wait_for(started.wait(), timeout=1)
+            coord.client.update_cu.assert_not_awaited()
+            coord.async_request_refresh.assert_not_awaited()
+        finally:
+            coord._tcp_lock.release()
+            await asyncio.wait_for(task, timeout=1)
+
+        coord.client.update_cu.assert_awaited_once_with(t_can=23.5)
+        coord.async_request_refresh.assert_awaited_once()
+
+    async def test_command_error_propagates(self, real_polaris_coordinator, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+        from open_polaris_local_api import PolarisApiError
+
+        coord = real_polaris_coordinator
+        sleep = AsyncMock()
+        monkeypatch.setattr(mod.asyncio, "sleep", sleep)
+        coord.client.update_cu.side_effect = PolarisApiError("command failed")
+        old_target = coord.data.device.t_can
+
+        with pytest.raises(PolarisApiError, match="command failed"):
+            await coord.async_set_temperature(23.5)
+
+        assert not coord._tcp_lock.locked()
+        assert coord.data.device.t_can == old_target
+        sleep.assert_not_awaited()
+        coord.async_request_refresh.assert_not_awaited()
 
 
 class TestPolarisCoordinatorZoneControl:

@@ -52,6 +52,7 @@ One per Polaris CU. Controls the whole machine.
 |---------|-----------|
 | Turn on / off | ✅ |
 | HVAC modes | ✅ |
+| Target temperature | ✅ (10–35 °C, step 1) |
 
 **HVAC modes:**
 
@@ -63,7 +64,12 @@ One per Polaris CU. Controls the whole machine.
 | `fan_only` | Ventilazione (ventilation) |
 | `off` | Machine off |
 
-The current temperature shows the canal temperature.
+The target temperature is the CU setpoint (`t_can`), not a measured temperature.
+No current temperature is reported by the main climate entity. Controls use 1 °C
+increments, matching the official app, but fractional targets reported by the CU
+are preserved. New target commands are rounded to the nearest whole degree, with
+half degrees rounded up (e.g. decrementing 23.5 °C requests 22.5 °C and sets 23 °C).
+Setting the target does not change power, HVAC mode, or zone targets.
 
 ---
 

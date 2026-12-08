@@ -24,6 +24,18 @@ def zone_climate(polaris_coordinator):
 # ─── PolarisMainClimate ───────────────────────────────────────────────────────
 
 class TestPolarisMainClimateAttributes:
+    def test_supported_features(self, main_climate):
+        assert main_climate.supported_features == (
+            ClimateEntityFeature.TARGET_TEMPERATURE
+            | ClimateEntityFeature.TURN_ON
+            | ClimateEntityFeature.TURN_OFF
+        )
+
+    def test_temperature_controls(self, main_climate):
+        assert main_climate.target_temperature_step == 1.0
+        assert main_climate.min_temp == 10.0
+        assert main_climate.max_temp == 35.0
+
     def test_unique_id(self, main_climate, polaris_coordinator):
         assert main_climate.unique_id == f"polaris_{polaris_coordinator.serial}_main"
 
@@ -104,17 +116,84 @@ class TestPolarisMainClimateHvacAction:
         assert main_climate.hvac_action == HVACAction.FAN
 
 
-class TestPolarisMainClimateCurrentTemp:
-    def test_current_temperature(self, main_climate, polaris_coordinator):
-        polaris_coordinator.data.device.t_can = 19.5
-        assert main_climate.native_current_temperature == 19.5
+class TestPolarisMainClimateTargetTemp:
+    @pytest.mark.parametrize("temperature", [10.0, 23.0, 23.5, 35.0])
+    def test_target_temperature(self, main_climate, polaris_coordinator, temperature):
+        polaris_coordinator.data.device.t_can = temperature
+        assert main_climate.native_target_temperature == temperature
 
-    def test_current_temperature_none(self, main_climate, polaris_coordinator):
+    def test_target_temperature_none(self, main_climate, polaris_coordinator):
         polaris_coordinator.data.device.t_can = None
-        assert main_climate.native_current_temperature is None
+        assert main_climate.native_target_temperature is None
+
+    def test_target_temperature_no_data(self, main_climate, polaris_coordinator):
+        polaris_coordinator.data = None
+        assert main_climate.native_target_temperature is None
+
+    def test_target_temperature_no_device(self, main_climate, polaris_coordinator):
+        polaris_coordinator.data.device = None
+        assert main_climate.native_target_temperature is None
+
+    def test_no_current_temperature(self, main_climate):
+        assert main_climate.current_temperature is None
 
 
 class TestPolarisMainClimateControl:
+    @pytest.mark.parametrize("requested,expected", [
+        (10.0, 10.0), (23.0, 23.0), (35.0, 35.0),
+        (22.5, 23.0), (23.5, 24.0), (24.5, 25.0),
+        (22.4, 22.0), (22.6, 23.0),
+    ])
+    async def test_set_temperature(self, main_climate, polaris_coordinator, requested, expected):
+        polaris_coordinator.async_set_temperature = AsyncMock()
+        await main_climate.async_set_temperature(temperature=requested)
+        polaris_coordinator.async_set_temperature.assert_awaited_once_with(expected)
+
+    @pytest.mark.parametrize("step,expected", [(-1, 23.0), (1, 25.0)])
+    async def test_step_from_fractional_target(self, main_climate, polaris_coordinator, step, expected):
+        polaris_coordinator.data.device.t_can = 23.5
+        polaris_coordinator.async_set_temperature = AsyncMock()
+
+        await main_climate.async_set_temperature(
+            temperature=main_climate.native_target_temperature + step,
+        )
+
+        polaris_coordinator.async_set_temperature.assert_awaited_once_with(expected)
+        assert main_climate.native_target_temperature == 23.5
+
+    @pytest.mark.parametrize("kwargs", [{}, {"temperature": None}])
+    async def test_set_temperature_without_value(self, main_climate, polaris_coordinator, kwargs):
+        polaris_coordinator.async_set_temperature = AsyncMock()
+        await main_climate.async_set_temperature(**kwargs)
+        polaris_coordinator.async_set_temperature.assert_not_awaited()
+
+    @pytest.mark.parametrize("is_off", [False, True])
+    async def test_temperature_only_command(self, main_climate, polaris_coordinator, is_off, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        monkeypatch.setattr(mod.asyncio, "sleep", AsyncMock())
+        device = polaris_coordinator.data.device
+        device.is_off = is_off
+        device.is_cooling = True
+        device.operating_mode = 2
+        old_target = device.t_can
+        old_zone_targets = [z.set_temp for z in polaris_coordinator.data.zones]
+
+        await main_climate.async_set_temperature(temperature=23.5)
+
+        client = polaris_coordinator.client
+        client.update_cu.assert_awaited_once_with(t_can=24.0)
+        client.turn_on.assert_not_awaited()
+        client.turn_off.assert_not_awaited()
+        client.set_zone_temp.assert_not_awaited()
+        client.update_zone.assert_not_awaited()
+        assert device.is_off == is_off
+        assert device.is_cooling is True
+        assert device.operating_mode == 2
+        assert device.t_can == old_target
+        assert [z.set_temp for z in polaris_coordinator.data.zones] == old_zone_targets
+        polaris_coordinator.async_request_refresh.assert_awaited_once()
+
     async def test_set_hvac_mode_off(self, main_climate, polaris_coordinator):
         polaris_coordinator.async_turn_off = AsyncMock()
         await main_climate.async_set_hvac_mode(HVACMode.OFF)
