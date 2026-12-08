@@ -271,6 +271,7 @@ Zone details (`stato_zona`, damper/fancoil data) are fetched incrementally under
 ```python
 coordinator.async_turn_on()
 coordinator.async_turn_off()
+coordinator.async_set_temperature(temperature)  # CU target in °C via update_cu(t_can=...)
 coordinator.async_set_cooling_mode(mode: int)   # 1=Raff, 2=Deum, 3=Vent
 coordinator.async_set_heating_mode()
 coordinator.async_set_zone_temp(zone_id, temp)
@@ -332,9 +333,13 @@ _HVAC_TO_CU = {
 
 ### `PolarisMainClimate` (one per CU)
 - `unique_id`: `polaris_<serial>_main`
-- Features: `TURN_ON | TURN_OFF`
+- Features: `TARGET_TEMPERATURE | TURN_ON | TURN_OFF`
 - HVAC modes: `OFF, HEAT, COOL, DRY, FAN_ONLY`
-- `current_temperature`: `dev.t_can` (canal temp, °C)
+- `target_temperature`: `dev.t_can` (CU setpoint, °C; preserve fractional values)
+- No measured `current_temperature` is reported
+- `target_temperature_step`: `1.0`, min `18.0`, max `30.0`
+- Master climate writes snap to whole °C with half-up rounding (`22.5 -> 23`); reads preserve device precision. Zone writes and coordinator forwarding are unchanged.
+- `async_set_temperature` -> `coordinator.async_set_temperature(temperature)` -> `client.update_cu(t_can=temperature)` under the command lock, then settle and refresh; no power/mode overrides or optimistic cache writes
 - `async_set_hvac_mode(OFF)` -> `coordinator.async_turn_off()`
 - `async_set_hvac_mode(other)` -> `client.update_cu(is_off=False, is_cooling=..., operating_mode=...)` + refresh
 - `device_info` identifiers: `(DOMAIN, f"polaris_{serial}")`
@@ -346,7 +351,7 @@ _HVAC_TO_CU = {
   - `AUTO` = zone active (machine decides actual heat/cool/vent)
   - `OFF` = zone off — **other zones unaffected**
 - `hvac_mode`: `OFF` if zone or machine is off, else `AUTO`
-- `target_temperature_step`: `0.5`, min `10.0`, max `30.0`
+- `target_temperature_step`: `0.5`, min `10.0`, max `35.0` (app range; half-degree steps intentionally supported even though the app only allows whole degrees)
 - `current_temperature`: `zone.current_temp`
 - `target_temperature`: `zone.set_temp`
 - `current_humidity`: `zone.humidity`

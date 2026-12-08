@@ -52,6 +52,7 @@ One per Polaris CU. Controls the whole machine.
 |---------|-----------|
 | Turn on / off | ✅ |
 | HVAC modes | ✅ |
+| Target temperature | ✅ (18–30 °C, step 1) |
 
 **HVAC modes:**
 
@@ -63,7 +64,12 @@ One per Polaris CU. Controls the whole machine.
 | `fan_only` | Ventilazione (ventilation) |
 | `off` | Machine off |
 
-The current temperature shows the canal temperature.
+The target temperature is the CU setpoint (`t_can`), not a measured temperature.
+No current temperature is reported by the main climate entity. Controls use 1 °C
+increments, matching the official app, but fractional targets reported by the CU
+are preserved. New target commands are rounded to the nearest whole degree, with
+half degrees rounded up (e.g. decrementing 23.5 °C requests 22.5 °C and sets 23 °C).
+Setting the target does not change power, HVAC mode, or zone targets.
 
 ---
 
@@ -73,9 +79,12 @@ One per zone reported by the CU, named after the zone name stored on the device.
 | Feature | Supported |
 |---------|-----------|
 | Turn on / off (zone only) | ✅ |
-| Target temperature | ✅ (10–30 °C, step 0.5) |
+| Target temperature | ✅ (10–35 °C, step 0.5) |
 | HVAC mode | `off` / `auto` only |
 | Swing mode (damper / serranda) | ✅ `Auto`, `A1`, `A2`, `A3`, only for zones with a damper |
+
+Zone targets use the official app's 10–35 °C range. Home Assistant allows
+0.5 °C increments even though the official app only allows whole degrees.
 
 Turning a zone off does not affect the other zones or the CU.
 `auto` means the zone is active; the machine mode is set on the main climate entity.

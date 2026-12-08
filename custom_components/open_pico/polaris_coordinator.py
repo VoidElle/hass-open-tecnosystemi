@@ -358,6 +358,10 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
 
     # ─── Control methods: device-level ───────────────────────────────
 
+    async def async_set_temperature(self, temperature: float) -> None:
+        """Set the CU target temperature in Celsius."""
+        await self._command(self.client.update_cu(t_can=temperature))
+
     async def async_turn_on(self) -> None:
         """Turn device on."""
         await self._command(self.client.turn_on())

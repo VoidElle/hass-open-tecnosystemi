@@ -2,13 +2,14 @@
 
 Two entity types:
 - PolarisMainClimate: one per CU - controls global machine on/off, heat/cool mode,
-  and cooling sub-mode (Raffrescamento / Deumidificazione / Ventilazione).
+  cooling sub-mode (Raffrescamento / Deumidificazione / Ventilazione), and target temp.
 - PolarisZoneClimate: one per zone - controls individual zone on/off and target temp.
   Zone on/off is independent of the machine (upd_zona, not upd_cu).
 """
 from __future__ import annotations
 
 import logging
+from math import floor
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -92,13 +93,18 @@ class PolarisMainClimate(CoordinatorEntity[PolarisCoordinator], ClimateEntity):
     - COOL   -> upd_cu is_off=0, is_cool=1, cool_mod=1  (Raffrescamento)
     - DRY    -> upd_cu is_off=0, is_cool=1, cool_mod=2  (Deumidificazione)
     - FAN_ONLY -> upd_cu is_off=0, is_cool=1, cool_mod=3 (Ventilazione)
+    - Target temperature -> upd_cu t_can (CU setpoint, not a measured temperature)
     """
 
     _attr_has_entity_name = True
     _attr_name = None
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_target_temperature_step = 1.0
+    _attr_min_temp = 18.0
+    _attr_max_temp = 30.0
     _attr_supported_features = (
-        ClimateEntityFeature.TURN_ON
+        ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
     )
     _attr_hvac_modes = [
@@ -157,10 +163,23 @@ class PolarisMainClimate(CoordinatorEntity[PolarisCoordinator], ClimateEntity):
         return HVACAction.IDLE
 
     @property
-    def native_current_temperature(self) -> float | None:
-        """Return canal temperature if available."""
+    def native_target_temperature(self) -> float | None:
+        """Return the CU target temperature, preserving reported precision."""
         dev = self._device
         return float(dev.t_can) if dev and dev.t_can is not None else None
+
+    async def async_set_temperature(self, **kwargs: Any) -> None:
+        """Set the CU target without changing power or HVAC mode."""
+        temperature: float | None = kwargs.get(ATTR_TEMPERATURE)
+        if temperature is not None:
+            # Snap writes to whole degrees even when the UI steps from a
+            # fractional device target (23.5 - 1 = 22.5 -> 23). Round .5 up,
+            # not to even as Python's round() would do for 22.5.
+            # This is done to match the behavior of the official app, that 
+            # does not support fractional target temperatures here.
+            temperature = float(floor(temperature + 0.5))
+            _LOGGER.debug("[%s] set_temperature: %.1f", self._coordinator.device_name, temperature)
+            await self._coordinator.async_set_temperature(temperature)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         _LOGGER.debug("[%s] set_hvac_mode: %s", self._coordinator.device_name, hvac_mode)
@@ -203,7 +222,7 @@ class PolarisZoneClimate(CoordinatorEntity[PolarisCoordinator], ClimateEntity):
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_min_temp = 10.0
-    _attr_max_temp = 30.0
+    _attr_max_temp = 35.0
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_ON
