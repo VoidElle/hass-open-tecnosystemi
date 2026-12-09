@@ -64,3 +64,14 @@ POLARIS_COOLING_MODES = {
     2: "dehumidification",
     3: "ventilation",
 }
+
+# Messages of the official app (strings.xml), keyed by its ERRPICO string id.
+PICO_ERROR_MESSAGES = {
+    "ERRPICO1001": "Temperature sensor not found",
+    "ERRPICO2001": "CO2 sensor not found",
+    "ERRPICO3001": "Limit switch not found",
+    "ERRPICO3002": "Shutter error",
+    "ERRPICO3003": "Shutter motor error",
+    "ERRPICO4001": "RTC not found",
+    "ERRPICO4002": "Low battery",
+}

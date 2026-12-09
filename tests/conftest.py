@@ -168,6 +168,8 @@ def make_pico_operating(
     night_mode: int = 0,
     led_on_off_short: int = 1,
     is_extracting: bool | None = True,
+    chrono_mode: int = 2,
+    timer_active: int = 0,
 ):
     """Return a mock PicoDeviceModel.operating."""
     from unittest.mock import MagicMock
@@ -183,6 +185,8 @@ def make_pico_operating(
     operating.night_mode = night_mode
     operating.is_led_state_on = led_on_off_short != 2
     operating.is_extracting = is_extracting
+    operating.chrono_mode = chrono_mode
+    operating.timer_active = timer_active
     return operating
 
 
@@ -207,6 +211,7 @@ def make_pico_parameters(
     supply_temperature: float | None = 16.0,
     supply_humidity: float | None = 56.7,
     supply_co2: int | None = 420,
+    active_errors: list | None = None,
 ):
     """Return a mock PicoDeviceModel.parameters with the room (par_amb) and supply (par_ext) values."""
     parameters = MagicMock()
@@ -216,6 +221,8 @@ def make_pico_parameters(
     parameters.supply_temperature = supply_temperature
     parameters.supply_humidity = supply_humidity
     parameters.supply_co2 = supply_co2
+    parameters.active_errors = active_errors or []
+    parameters.has_errors = bool(parameters.active_errors)
     return parameters
 
 

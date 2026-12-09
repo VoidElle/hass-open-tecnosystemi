@@ -9,7 +9,7 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/VoidElle/hass-open-tecnosystemi/issues",
   "requirements": [
-    "open-pico-local-api==2.12.0",
+    "open-pico-local-api==2.12.2",
     "open-polaris-local-api==2.2.0"
   ],
   "single_config_entry": false,

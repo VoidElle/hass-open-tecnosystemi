@@ -234,6 +234,15 @@
       "filter_maintenance": {
         "name": "Filter Maintenance Required"
       },
+      "device_error": {
+        "name": "Device Error"
+      },
+      "chronothermostat": {
+        "name": "Chronothermostat"
+      },
+      "time_slot_active": {
+        "name": "Time Slot Active"
+      },
       "polaris_device_error": {
         "name": "Device Error"
       }

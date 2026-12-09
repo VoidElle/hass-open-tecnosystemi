@@ -4,7 +4,7 @@
   <h1>Open Tecnosystemi</h1>
   <p><em>Home Assistant integration for Tecnosystemi Pico and Polaris 5X devices</em></p>
   <br>
-  <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.12.0-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
+  <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.12.2-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
   <a href="https://github.com/VoidElle/open-polaris-local-api"><img src="https://img.shields.io/badge/open--polaris--local--api-v2.2.0-blue?style=flat-square&logo=github" alt="open-polaris-local-api"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/releases"><img src="https://img.shields.io/github/v/release/VoidElle/hass-open-tecnosystemi?style=flat-square&label=version" alt="version"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/blob/master/LICENSE"><img src="https://img.shields.io/github/license/VoidElle/hass-open-tecnosystemi?style=flat-square" alt="license"></a>
@@ -64,6 +64,7 @@ After installing (via the Marketplace or manually) and restarting Home Assistant
 - 📊 **Real-time Monitoring**: Temperature, humidity, CO2, TVOC sensors, supply air values and airflow phase
 - 🎛️ **Full Control**: Operating modes, fan speed, night mode, LED control, target humidity
 - 🧹 **Filter Maintenance**: Maintenance alert binary sensor and reset button
+- 🚨 **Status Binary Sensors**: Device error (with decoded messages), chronothermostat enabled, time slot active
 - ☁️ **Cloud Connection**: Optional, for units not reachable on the LAN
 
 #### Mode-dependent controls

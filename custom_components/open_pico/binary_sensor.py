@@ -10,11 +10,22 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, PICO_ERROR_MESSAGES
 from .base import BaseEntity
 from .coordinator import MainCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _pico_error_messages(code: int) -> list[str]:
+    """Decode an err code (category*1000 + 8-bit mask) like the official app.
+
+    Each set bit k gives the id ERRPICO<category><k+1, 3 digits>. An id without a
+    known message is returned as it is.
+    """
+    category, mask = divmod(code, 1000)
+    ids = [f"ERRPICO{category}{bit + 1:03d}" for bit in range(8) if mask >> bit & 1]
+    return [PICO_ERROR_MESSAGES.get(error_id, error_id) for error_id in ids]
 
 
 async def async_setup_entry(
@@ -27,7 +38,12 @@ async def async_setup_entry(
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
 
     if device_type == "pico":
-        async_add_entities([PicoMaintenanceBinarySensor(coordinator, 0)])
+        async_add_entities([
+            PicoMaintenanceBinarySensor(coordinator, 0),
+            PicoDeviceErrorBinarySensor(coordinator, 0),
+            PicoChronothermostatBinarySensor(coordinator, 0),
+            PicoTimeSlotActiveBinarySensor(coordinator, 0),
+        ])
     elif device_type == "polaris":
         zones = coordinator.data.zones if coordinator.data else []
         entities = [PolarisDeviceErrorBinarySensor(coordinator)]
@@ -62,6 +78,82 @@ class PicoMaintenanceBinarySensor(BaseEntity, BinarySensorEntity):
         if self.is_on:
             return "mdi:air-filter-remove"
         return "mdi:air-filter"
+
+
+class PicoDeviceErrorBinarySensor(BaseEntity, BinarySensorEntity):
+    """Binary sensor: the Pico reports at least one error code (err)."""
+
+    _attr_translation_key = "device_error"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_icon = "mdi:alert-circle"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_device_error_{coordinator.family_name}"
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return true if the Pico reports an error (err[0] only, no cascade)."""
+        if not self.coordinator.data or not self.coordinator.data.parameters:
+            return None
+        return self.coordinator.data.parameters.has_errors
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return the raw codes and their decoded messages."""
+        if not self.coordinator.data or not self.coordinator.data.parameters:
+            return {}
+        codes = self.coordinator.data.parameters.active_errors
+        return {
+            "error_codes": codes,
+            "errors": [message for code in codes for message in _pico_error_messages(code)],
+        }
+
+
+class PicoChronothermostatBinarySensor(BaseEntity, BinarySensorEntity):
+    """Binary sensor: the chronothermostat (time slots) is enabled."""
+
+    _attr_translation_key = "chronothermostat"
+    _attr_icon = "mdi:calendar-clock"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_chronothermostat_{coordinator.family_name}"
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return true if m_crono is 1 (enabled); 2 means disabled."""
+        if not self.coordinator.data or not self.coordinator.data.operating:
+            return None
+        return self.coordinator.data.operating.chrono_mode == 1
+
+
+class PicoTimeSlotActiveBinarySensor(BaseEntity, BinarySensorEntity):
+    """Binary sensor: a chronothermostat time slot is active now."""
+
+    _attr_translation_key = "time_slot_active"
+    _attr_icon = "mdi:clock-outline"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_time_slot_active_{coordinator.family_name}"
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return true if tw_active > 0 with the chronothermostat enabled.
+
+        The official app shows its clock icon in this case (semantics inferred).
+        """
+        if not self.coordinator.data or not self.coordinator.data.operating:
+            return None
+        operating = self.coordinator.data.operating
+        return operating.chrono_mode == 1 and operating.timer_active > 0
 
 
 # ═══════════════════════════════════════════════════════════════════════
