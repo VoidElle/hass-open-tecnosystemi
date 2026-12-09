@@ -246,6 +246,15 @@
       "filter_maintenance": {
         "name": "Manutenzione Filtro Richiesta"
       },
+      "device_error": {
+        "name": "Errore Dispositivo"
+      },
+      "chronothermostat": {
+        "name": "Cronotermostato"
+      },
+      "time_slot_active": {
+        "name": "Fascia Oraria Attiva"
+      },
       "polaris_device_error": {
         "name": "Errore Dispositivo"
       }

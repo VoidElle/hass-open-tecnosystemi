@@ -6,7 +6,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from custom_components.open_pico.binary_sensor import (
+    PicoChronothermostatBinarySensor,
+    PicoDeviceErrorBinarySensor,
     PicoMaintenanceBinarySensor,
+    PicoTimeSlotActiveBinarySensor,
     PolarisDeviceErrorBinarySensor,
     PolarisZoneErrorBinarySensor,
 )
@@ -48,6 +51,87 @@ class TestPicoMaintenanceBinarySensor:
     def test_icon_no_maintenance(self, sensor, pico_coordinator):
         pico_coordinator.data.device_info.needs_clean_filters_maintenance = False
         assert sensor.icon == "mdi:air-filter"
+
+
+class TestPicoDeviceErrorBinarySensor:
+    @pytest.fixture
+    def sensor(self, pico_coordinator):
+        return PicoDeviceErrorBinarySensor(pico_coordinator, 0)
+
+    def test_unique_id(self, sensor, pico_coordinator):
+        assert sensor.unique_id == f"{DOMAIN}_device_error_{pico_coordinator.family_name}"
+
+    def _set_errors(self, pico_coordinator, codes):
+        # The library returns the non-zero codes of err[0] (this Pico only).
+        pico_coordinator.data.parameters.active_errors = codes
+        pico_coordinator.data.parameters.has_errors = bool(codes)
+
+    def test_off_without_errors(self, sensor, pico_coordinator):
+        self._set_errors(pico_coordinator, [])
+        assert sensor.is_on is False
+        assert sensor.extra_state_attributes == {"error_codes": [], "errors": []}
+
+    def test_decodes_known_and_combined_codes(self, sensor, pico_coordinator):
+        self._set_errors(pico_coordinator, [1001, 3003, 3004])
+        assert sensor.is_on is True
+        assert sensor.extra_state_attributes == {
+            "error_codes": [1001, 3003, 3004],
+            "errors": [
+                "Temperature sensor not found",
+                "Limit switch not found",
+                "Shutter error",
+                "Shutter motor error",
+            ],
+        }
+
+    def test_unknown_code_keeps_its_id(self, sensor, pico_coordinator):
+        self._set_errors(pico_coordinator, [10004])
+        assert sensor.extra_state_attributes["errors"] == ["ERRPICO10003"]
+
+    def test_is_none_when_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
+        assert sensor.is_on is None
+        assert sensor.extra_state_attributes == {}
+
+
+class TestPicoChronothermostatBinarySensor:
+    @pytest.fixture
+    def sensor(self, pico_coordinator):
+        return PicoChronothermostatBinarySensor(pico_coordinator, 0)
+
+    def test_unique_id(self, sensor, pico_coordinator):
+        assert sensor.unique_id == f"{DOMAIN}_chronothermostat_{pico_coordinator.family_name}"
+
+    @pytest.mark.parametrize(("chrono_mode", "expected"), [(1, True), (2, False), (0, False)])
+    def test_is_on(self, sensor, pico_coordinator, chrono_mode, expected):
+        pico_coordinator.data.operating.chrono_mode = chrono_mode
+        assert sensor.is_on is expected
+
+    def test_is_none_when_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
+        assert sensor.is_on is None
+
+
+class TestPicoTimeSlotActiveBinarySensor:
+    @pytest.fixture
+    def sensor(self, pico_coordinator):
+        return PicoTimeSlotActiveBinarySensor(pico_coordinator, 0)
+
+    def test_unique_id(self, sensor, pico_coordinator):
+        assert sensor.unique_id == f"{DOMAIN}_time_slot_active_{pico_coordinator.family_name}"
+
+    @pytest.mark.parametrize(
+        ("chrono_mode", "timer_active", "expected"),
+        [(1, 1, True), (1, 0, False), (2, 1, False), (2, 0, False)],
+    )
+    def test_is_on(self, sensor, pico_coordinator, chrono_mode, timer_active, expected):
+        pico_coordinator.data.operating.chrono_mode = chrono_mode
+        pico_coordinator.data.operating.timer_active = timer_active
+        assert sensor.is_on is expected
+
+    def test_is_none_when_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
+        assert sensor.is_on is None
 
 
 class TestPolarisDeviceErrorBinarySensor:
