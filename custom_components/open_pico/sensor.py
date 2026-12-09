@@ -51,6 +51,10 @@ async def async_setup_entry(
             PicoAirQualitySensor(coordinator, 0),
             PicoTVOCSensor(coordinator, 0),
             PicoECO2Sensor(coordinator, 0),
+            PicoSupplyTemperatureSensor(coordinator, 0),
+            PicoSupplyHumiditySensor(coordinator, 0),
+            PicoSupplyCO2Sensor(coordinator, 0),
+            PicoAirflowPhaseSensor(coordinator, 0),
         ])
     elif device_type == "polaris":
         zones = coordinator.data.zones if coordinator.data else []
@@ -235,6 +239,86 @@ class PicoECO2Sensor(BaseEntity, SensorEntity):
             return "mdi:alert"
         else:
             return "mdi:alert-octagon"
+
+
+class _PicoSupplySensor(BaseEntity, SensorEntity):
+    """Base for the supply air sensors (par_ext).
+
+    par_ext is measured on incoming air after the heat exchanger: it is not
+    outdoor air. No fallback: there is no other supply air value.
+    """
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _value_attr: str
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_{self._attr_translation_key}_{coordinator.family_name}"
+
+    @property
+    def native_value(self) -> float | int | None:
+        """Return the supply air value, or None while the device has none."""
+        parameters = self.coordinator.data.parameters if self.coordinator.data else None
+        return getattr(parameters, self._value_attr) if parameters is not None else None
+
+
+class PicoSupplyTemperatureSensor(_PicoSupplySensor):
+    """Supply air temperature: outdoor air after heat recovery, not the outdoor temperature."""
+
+    _attr_translation_key = "supply_temperature"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_suggested_display_precision = 1
+    _value_attr = "supply_temperature"
+
+
+class PicoSupplyHumiditySensor(_PicoSupplySensor):
+    """Supply air relative humidity, relative to the supply air temperature."""
+
+    _attr_translation_key = "supply_humidity"
+    _attr_device_class = SensorDeviceClass.HUMIDITY
+    _attr_native_unit_of_measurement = UnitOfRatio.PERCENTAGE
+    _attr_suggested_display_precision = 1
+    _value_attr = "supply_humidity"
+
+
+class PicoSupplyCO2Sensor(_PicoSupplySensor):
+    """Supply air CO2, close to outdoor CO2."""
+
+    _attr_translation_key = "supply_co2"
+    _attr_device_class = SensorDeviceClass.CO2
+    _attr_native_unit_of_measurement = UnitOfRatio.PARTS_PER_MILLION
+    _attr_suggested_display_precision = 0
+    _value_attr = "supply_co2"
+
+
+class PicoAirflowPhaseSensor(BaseEntity, SensorEntity):
+    """Airflow phase: extraction of room air or supply of outdoor air.
+
+    The library reads it from fan_dir and verso (installation direction).
+    """
+
+    _attr_translation_key = "airflow_phase"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["extraction", "supply"]
+    _attr_icon = "mdi:swap-horizontal"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_airflow_phase_{coordinator.family_name}"
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the current phase, or None when fan_dir or verso is unknown."""
+        operating = self.coordinator.data.operating if self.coordinator.data else None
+        extracting = operating.is_extracting if operating is not None else None
+        if extracting is None:
+            return None
+        return "extraction" if extracting else "supply"
 
 
 # ═══════════════════════════════════════════════════════════════════════

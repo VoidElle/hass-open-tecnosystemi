@@ -11,6 +11,10 @@ from custom_components.open_pico.sensor import (
     PicoAirQualitySensor,
     PicoTVOCSensor,
     PicoECO2Sensor,
+    PicoSupplyTemperatureSensor,
+    PicoSupplyHumiditySensor,
+    PicoSupplyCO2Sensor,
+    PicoAirflowPhaseSensor,
     PolarisZoneTemperatureSensor,
     PolarisZoneHumiditySensor,
     PolarisOperatingModeSensor,
@@ -174,6 +178,60 @@ class TestPicoECO2Sensor:
 
 
 # ─── Polaris sensors ─────────────────────────────────────────────────────────
+
+class TestPicoSupplySensors:
+    """Supply air values (par_ext): no fallback to the live readings."""
+
+    CASES = [
+        (PicoSupplyTemperatureSensor, "supply_temperature", 16.0),
+        (PicoSupplyHumiditySensor, "supply_humidity", 56.7),
+        (PicoSupplyCO2Sensor, "supply_co2", 420),
+    ]
+
+    @pytest.mark.parametrize("cls,attr,value", CASES)
+    def test_unique_id(self, pico_coordinator, cls, attr, value):
+        sensor = cls(pico_coordinator, 0)
+        assert sensor.unique_id == f"{DOMAIN}_{attr}_{pico_coordinator.family_name}"
+
+    @pytest.mark.parametrize("cls,attr,value", CASES)
+    def test_native_value(self, pico_coordinator, cls, attr, value):
+        assert cls(pico_coordinator, 0).native_value == value
+
+    @pytest.mark.parametrize("cls,attr,value", CASES)
+    def test_native_value_not_available(self, pico_coordinator, cls, attr, value):
+        pico_coordinator.data.sensors.temperature_celsius = 22.5
+        setattr(pico_coordinator.data.parameters, attr, None)
+        assert cls(pico_coordinator, 0).native_value is None
+
+    @pytest.mark.parametrize("cls,attr,value", CASES)
+    def test_native_value_no_parameters(self, pico_coordinator, cls, attr, value):
+        pico_coordinator.data.parameters = None
+        assert cls(pico_coordinator, 0).native_value is None
+
+    @pytest.mark.parametrize("cls,attr,value", CASES)
+    def test_native_value_no_data(self, pico_coordinator, cls, attr, value):
+        pico_coordinator.data = None
+        assert cls(pico_coordinator, 0).native_value is None
+
+
+class TestPicoAirflowPhaseSensor:
+    @pytest.fixture
+    def sensor(self, pico_coordinator):
+        return PicoAirflowPhaseSensor(pico_coordinator, 0)
+
+    def test_unique_id(self, sensor, pico_coordinator):
+        assert sensor.unique_id == f"{DOMAIN}_airflow_phase_{pico_coordinator.family_name}"
+
+    @pytest.mark.parametrize("extracting,expected", [(True, "extraction"), (False, "supply"), (None, None)])
+    def test_native_value(self, sensor, pico_coordinator, extracting, expected):
+        pico_coordinator.data.operating.is_extracting = extracting
+        assert sensor.native_value == expected
+        assert expected is None or expected in sensor.options
+
+    def test_native_value_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
+        assert sensor.native_value is None
+
 
 class TestPolarisZoneTemperatureSensor:
     @pytest.fixture

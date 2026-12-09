@@ -216,6 +216,22 @@
           "ventilation": "Ventilation",
           "unknown": "Unknown"
         }
+      },
+      "supply_temperature": {
+        "name": "Supply Air Temperature"
+      },
+      "supply_humidity": {
+        "name": "Supply Air Humidity"
+      },
+      "supply_co2": {
+        "name": "Supply Air CO2"
+      },
+      "airflow_phase": {
+        "name": "Airflow Phase",
+        "state": {
+          "extraction": "Extraction",
+          "supply": "Supply"
+        }
       }
     },
     "binary_sensor": {

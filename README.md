@@ -4,7 +4,7 @@
   <h1>Open Tecnosystemi</h1>
   <p><em>Home Assistant integration for Tecnosystemi Pico and Polaris 5X devices</em></p>
   <br>
-  <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.10.0-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
+  <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.12.0-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
   <a href="https://github.com/VoidElle/open-polaris-local-api"><img src="https://img.shields.io/badge/open--polaris--local--api-v2.2.0-blue?style=flat-square&logo=github" alt="open-polaris-local-api"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/releases"><img src="https://img.shields.io/github/v/release/VoidElle/hass-open-tecnosystemi?style=flat-square&label=version" alt="version"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/blob/master/LICENSE"><img src="https://img.shields.io/github/license/VoidElle/hass-open-tecnosystemi?style=flat-square" alt="license"></a>
@@ -61,7 +61,7 @@ After installing (via the Marketplace or manually) and restarting Home Assistant
 
 ### Pico
 - 🌐 **Local UDP Communication**: Direct device control without cloud dependency
-- 📊 **Real-time Monitoring**: Temperature, humidity, CO2, TVOC sensors
+- 📊 **Real-time Monitoring**: Temperature, humidity, CO2, TVOC sensors, supply air values and airflow phase
 - 🎛️ **Full Control**: Operating modes, fan speed, night mode, LED control, target humidity
 - 🧹 **Filter Maintenance**: Maintenance alert binary sensor and reset button
 - ☁️ **Cloud Connection**: Optional, for units not reachable on the LAN
@@ -72,6 +72,10 @@ Like the official app, some Pico controls only work in certain operating modes:
 - **Target humidity**: Humidity Recovery, Humidity Extraction, Humidity/CO2 Recovery, Humidity/CO2 Extraction. In the other modes the entity is unavailable.
 
 Temperature, humidity and CO2 are the room values the device stores in `par_amb` (the official app reads humidity and CO2 from the same array). The device refreshes them while it extracts room air and holds them while it supplies outdoor air, so they stay steady in the alternating modes. CO2 is `unknown` on models without the CO2 sensor, and whenever the sensor has no valid reading (the app shows a refresh icon in that case). eCO2 and TVOC read 0 on models without the air quality sensor. They also read 0 on models with the sensor until a mode that turns it on is active. The backend reports both cases the same way, so these entities are always created. Disable them in Home Assistant if you don't need them.
+
+**Supply Air Temperature**, **Supply Air Humidity** and **Supply Air CO2** show the air the unit blows into the room, after the heat recovery. They are not the outdoor values: the temperature is already warmed (or cooled) by the unit. They are `unknown` in Comfort Winter, after a reboot and for a couple of minutes after a mode change.
+
+**Airflow Phase** shows whether the unit is currently extracting room air (`Extraction`) or bringing in outdoor air (`Supply`). It can lag a few seconds when the airflow reverses. If it looks wrong on your unit, [open an issue](https://github.com/VoidElle/open-pico-local-api/issues).
 
 ### Polaris 5X
 - 🌐 **Local TCP Communication**: Direct device control on port 1235, no cloud or internet required

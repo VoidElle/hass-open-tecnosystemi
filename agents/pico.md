@@ -271,6 +271,8 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 | SELECT | `PicoTargetHumiditySelect` | `target_humidity_<family_name>` | `available` gated by `supports_target_humidity` |
 | SELECT | `PicoPresetModeSelect` | `preset_mode_<family_name>` | All 12 modes |
 | SENSOR | `PicoTemperatureSensor` etc. | see sensor.py | Temperature, humidity, CO2 (room values from `par_amb`, see below), TVOC, eCO2 |
+| SENSOR | `PicoSupplyTemperatureSensor`, `PicoSupplyHumiditySensor`, `PicoSupplyCO2Sensor` | `supply_temperature_<family_name>` etc. | Supply air values from `par_ext`, see below |
+| SENSOR | `PicoAirflowPhaseSensor` | `airflow_phase_<family_name>` | `ENUM`: `extraction` / `supply` from `operating.is_extracting` |
 | BUTTON | `PicoMaintenanceResetButton` | `reset_maintenance_<family_name>` | `available` only when `needs_clean_filters_maintenance` |
 | BINARY_SENSOR | `PicoMaintenanceBinarySensor` | `filter_maintenance_<family_name>` | `PROBLEM` class; reads `man[0]` |
 
@@ -279,7 +281,11 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 - The device refreshes `par_amb` while extracting room air and holds it while supplying outdoor air. `v_tmpr` / `v_umd` are the live readings and swing at every airflow reversal in the alternating modes, so the temperature and humidity entities read the room values and use the live readings only as a fallback
 - The fallback matters after a reboot and in Comfort Winter, where `par_amb` is `-999` except for under a minute about once an hour
 - CO2 entity (`PicoAirQualitySensor`, unique ID `air_quality_<family_name>` kept for history): `room_co2`, no fallback. `v_AirQ` is not ppm, do not use it for CO2
-- `parameters.external` (`par_ext`) is measured on air that already crossed the heat exchanger: not outdoor air, do not expose it as such
+
+### Supply air sensors (`par_ext`) and airflow phase
+- The library (`open-pico-local-api` >= 2.12.0) parses `par_ext` as `supply_temperature`, `supply_humidity`, `supply_co2`, with the same rules as the room values. No fallback to the live readings
+- `par_ext` is measured on incoming air after the heat exchanger: name the entities "Supply Air", never "Outdoor"
+- `operating.is_extracting` maps the phase from `fan_dir` and `verso` only (`verso` swaps the `fan_dir` numbering). Never read `fan_dir` directly in the integration
 
 ---
 

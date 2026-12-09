@@ -216,6 +216,22 @@
           "ventilation": "Ventilazione",
           "unknown": "Sconosciuto"
         }
+      },
+      "supply_temperature": {
+        "name": "Temperatura Aria Immessa"
+      },
+      "supply_humidity": {
+        "name": "Umidità Aria Immessa"
+      },
+      "supply_co2": {
+        "name": "CO2 Aria Immessa"
+      },
+      "airflow_phase": {
+        "name": "Fase Flusso d'Aria",
+        "state": {
+          "extraction": "Estrazione",
+          "supply": "Immissione"
+        }
       }
     },
     "binary_sensor": {
