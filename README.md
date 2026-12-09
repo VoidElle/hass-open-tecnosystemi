@@ -79,6 +79,8 @@ Temperature, humidity and CO2 are the room values the device stores in `par_amb`
 
 **Airflow Phase** shows whether the unit is currently extracting room air (`Extraction`) or bringing in outdoor air (`Supply`). It can lag a few seconds when the airflow reverses. If it looks wrong on your unit, [open an issue](https://github.com/VoidElle/open-pico-local-api/issues).
 
+**Free Memory** and **Last Boot** are diagnostic sensors, disabled by default: enable them from the entity settings. **Last Boot** is the time the unit last started, computed from its uptime counter; it changes only after a restart, not at every poll. If the counter is 32-bit it wraps after about 49.7 days, and **Last Boot** then shows a restart that did not happen.
+
 ### Polaris 5X
 - 🌐 **Local TCP Communication**: Direct device control on port 1235, no cloud or internet required
 - 🌡️ **Climate Entities**: CU target temperature and per-zone temperature control
