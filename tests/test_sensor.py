@@ -202,7 +202,7 @@ class TestPicoFirmwareSensor:
         assert sensor.native_value == "1.0.11"
 
     def test_native_value_empty_version(self, sensor, pico_coordinator):
-        # The cloud connection reports no version.
+        # The device reports no version (empty fw_ver).
         pico_coordinator.data.device_info.firmware_version = ""
         assert sensor.native_value is None
 
