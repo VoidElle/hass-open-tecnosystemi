@@ -273,6 +273,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 | SENSOR | `PicoTemperatureSensor` etc. | see sensor.py | Temperature, humidity, CO2 (room values from `par_amb`, see below), TVOC, eCO2 |
 | SENSOR | `PicoSupplyTemperatureSensor`, `PicoSupplyHumiditySensor`, `PicoSupplyCO2Sensor` | `supply_temperature_<family_name>` etc. | Supply air values from `par_ext`, see below |
 | SENSOR | `PicoAirflowPhaseSensor` | `airflow_phase_<family_name>` | `ENUM`: `extraction` / `supply` from `operating.is_extracting` |
+| SENSOR | `PicoFirmwareSensor` | `firmware_<family_name>` | Diagnostic: `fw_ver`, attribute `note` = `fw_note` when not empty |
 | BUTTON | `PicoMaintenanceResetButton` | `reset_maintenance_<family_name>` | `available` only when `needs_clean_filters_maintenance` |
 | BINARY_SENSOR | `PicoMaintenanceBinarySensor` | `filter_maintenance_<family_name>` | `PROBLEM` class; reads `man[0]` |
 

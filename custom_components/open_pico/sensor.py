@@ -11,6 +11,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    EntityCategory,
     UnitOfRatio,
     UnitOfTemperature,
 )
@@ -55,6 +56,7 @@ async def async_setup_entry(
             PicoSupplyHumiditySensor(coordinator, 0),
             PicoSupplyCO2Sensor(coordinator, 0),
             PicoAirflowPhaseSensor(coordinator, 0),
+            PicoFirmwareSensor(coordinator, 0),
         ])
     elif device_type == "polaris":
         zones = coordinator.data.zones if coordinator.data else []
@@ -319,6 +321,35 @@ class PicoAirflowPhaseSensor(BaseEntity, SensorEntity):
         if extracting is None:
             return None
         return "extraction" if extracting else "supply"
+
+
+class PicoFirmwareSensor(BaseEntity, SensorEntity):
+    """Representation of the firmware version reported by a Pico."""
+
+    _attr_translation_key = "firmware"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:chip"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_firmware_{coordinator.family_name}"
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the firmware version, or None when the device does not report it."""
+        if not self.coordinator.data or not self.coordinator.data.device_info:
+            return None
+        return self.coordinator.data.device_info.firmware_version or None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Return the firmware note (fw_note, e.g. a release candidate tag) when present."""
+        if not self.coordinator.data or not self.coordinator.data.device_info:
+            return {}
+        note = self.coordinator.data.device_info.firmware_note
+        return {"note": note} if note else {}
 
 
 # ═══════════════════════════════════════════════════════════════════════
