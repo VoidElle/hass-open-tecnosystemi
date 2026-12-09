@@ -195,6 +195,14 @@
       "eco2": {
         "name": "eCO2"
       },
+      "firmware": {
+        "name": "Firmware",
+        "state_attributes": {
+          "note": {
+            "name": "Note"
+          }
+        }
+      },
       "polaris_operating_mode": {
         "name": "Operating Mode",
         "state": {

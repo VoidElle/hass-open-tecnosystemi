@@ -15,10 +15,13 @@ from custom_components.open_pico.sensor import (
     PicoSupplyHumiditySensor,
     PicoSupplyCO2Sensor,
     PicoAirflowPhaseSensor,
+    PicoFirmwareSensor,
     PolarisZoneTemperatureSensor,
     PolarisZoneHumiditySensor,
     PolarisOperatingModeSensor,
 )
+from homeassistant.const import EntityCategory
+
 from custom_components.open_pico.const import DOMAIN, POLARIS_COOLING_MODES
 from tests.conftest import make_polaris_zone
 
@@ -175,6 +178,51 @@ class TestPicoECO2Sensor:
     def test_icon_thresholds(self, sensor, pico_coordinator, eco2, expected_icon):
         pico_coordinator.data.sensors.eco2 = eco2
         assert sensor.icon == expected_icon
+
+
+class TestPicoFirmwareSensor:
+    @pytest.fixture
+    def sensor(self, pico_coordinator):
+        return PicoFirmwareSensor(pico_coordinator, 0)
+
+    def test_unique_id(self, sensor, pico_coordinator):
+        assert sensor.unique_id == f"{DOMAIN}_firmware_{pico_coordinator.family_name}"
+
+    def test_is_diagnostic(self, sensor):
+        assert sensor.entity_category == EntityCategory.DIAGNOSTIC
+
+    def test_native_value(self, sensor, pico_coordinator):
+        pico_coordinator.data.device_info.firmware_version = "1.0.12"
+        assert sensor.native_value == "1.0.12"
+
+    def test_native_value_follows_the_coordinator(self, sensor, pico_coordinator):
+        pico_coordinator.data.device_info.firmware_version = "1.0.12"
+        assert sensor.native_value == "1.0.12"
+        pico_coordinator.data.device_info.firmware_version = "1.0.11"
+        assert sensor.native_value == "1.0.11"
+
+    def test_native_value_empty_version(self, sensor, pico_coordinator):
+        # The cloud connection reports no version.
+        pico_coordinator.data.device_info.firmware_version = ""
+        assert sensor.native_value is None
+
+    def test_native_value_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
+        assert sensor.native_value is None
+        assert sensor.extra_state_attributes == {}
+
+    def test_native_value_no_device_info(self, sensor, pico_coordinator):
+        pico_coordinator.data.device_info = None
+        assert sensor.native_value is None
+        assert sensor.extra_state_attributes == {}
+
+    def test_note_attribute(self, sensor, pico_coordinator):
+        pico_coordinator.data.device_info.firmware_note = "RC08"
+        assert sensor.extra_state_attributes == {"note": "RC08"}
+
+    def test_note_attribute_omitted_when_empty(self, sensor, pico_coordinator):
+        pico_coordinator.data.device_info.firmware_note = ""
+        assert sensor.extra_state_attributes == {}
 
 
 # ─── Polaris sensors ─────────────────────────────────────────────────────────

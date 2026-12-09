@@ -77,6 +77,7 @@ Setting the speed to 0% turns the device off.
 | `sensor.<name>_co2` | CO₂ | ppm | Room value (`par_amb[3]`), `unknown` without a valid reading |
 | `sensor.<name>_tvoc` | VOC | ppm | Icon changes with level |
 | `sensor.<name>_eco2` | CO₂ (eCO₂) | ppm | Icon changes with level |
+| `sensor.<name>_firmware` | n/a | n/a | Diagnostic. Firmware version (`fw_ver`), `unknown` when the device does not report it. Attribute `note` holds `fw_note` when present |
 
 Temperature, humidity and CO2 are the room values the device stores in `par_amb` (the official app reads humidity and CO2 from the same array). The device refreshes them while it extracts room air and holds them while it supplies outdoor air, so they stay steady in the alternating modes (the live readings swing between room air and incoming air at every airflow reversal). The room values are the last extraction readings, so in the alternating modes they can be up to about two minutes old. When `par_amb` has no value, temperature and humidity fall back to the live readings. This happens right after a reboot, and most of the time in Comfort Winter.
 

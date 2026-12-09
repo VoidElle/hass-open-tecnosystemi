@@ -190,10 +190,12 @@ def make_device_info(
     model: str = "PICO_PRO_30",
     firmware_version: str = "2.5.1",
     needs_clean_filters_maintenance: bool = False,
+    firmware_note: str = "",
 ):
     info = MagicMock()
     info.model = model
     info.firmware_version = firmware_version
+    info.firmware_note = firmware_note
     info.needs_clean_filters_maintenance = needs_clean_filters_maintenance
     return info
 
