@@ -10,14 +10,18 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
 )
+from datetime import datetime, timedelta
+
 from homeassistant.const import (
     EntityCategory,
+    UnitOfInformation,
     UnitOfRatio,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 from open_pico_local_api import ParameterArraysModel
 
 from .const import DOMAIN, POLARIS_COOLING_MODES
@@ -57,6 +61,8 @@ async def async_setup_entry(
             PicoSupplyCO2Sensor(coordinator, 0),
             PicoAirflowPhaseSensor(coordinator, 0),
             PicoFirmwareSensor(coordinator, 0),
+            PicoMemoryFreeSensor(coordinator, 0),
+            PicoLastBootSensor(coordinator, 0),
         ])
     elif device_type == "polaris":
         zones = coordinator.data.zones if coordinator.data else []
@@ -350,6 +356,68 @@ class PicoFirmwareSensor(BaseEntity, SensorEntity):
             return {}
         note = self.coordinator.data.device_info.firmware_note
         return {"note": note} if note else {}
+
+
+class PicoMemoryFreeSensor(BaseEntity, SensorEntity):
+    """Free memory reported by a Pico (memfree), in bytes."""
+
+    _attr_translation_key = "memory_free"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_device_class = SensorDeviceClass.DATA_SIZE
+    _attr_native_unit_of_measurement = UnitOfInformation.BYTES
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:memory"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_memory_free_{coordinator.family_name}"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return free memory, or None when the device does not report it."""
+        if not self.coordinator.data or not self.coordinator.data.system:
+            return None
+        # The library defaults a missing memfree to 0
+        return self.coordinator.data.system.memory_free or None
+
+
+class PicoLastBootSensor(BaseEntity, SensorEntity):
+    """Last boot time of a Pico, computed from up_time (milliseconds)."""
+
+    _attr_translation_key = "last_boot"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    # Poll latency moves the computed boot time by about a second at every poll
+    _JITTER = timedelta(seconds=60)
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_last_boot_{coordinator.family_name}"
+        self._boot: datetime | None = None
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the boot time, kept stable until it moves by more than a minute.
+
+        A 32-bit up_time counter would wrap after about 49.7 days and show up as a new boot.
+        """
+        if not self.coordinator.data or not self.coordinator.data.system:
+            return None
+        # The library defaults a missing up_time to 0
+        uptime = self.coordinator.data.system.uptime
+        if not uptime:
+            return None
+        boot = (dt_util.utcnow() - timedelta(milliseconds=uptime)).replace(microsecond=0)
+        if self._boot is None or abs(boot - self._boot) > self._JITTER:
+            self._boot = boot
+        return self._boot
 
 
 # ═══════════════════════════════════════════════════════════════════════

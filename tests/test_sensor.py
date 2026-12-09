@@ -1,10 +1,12 @@
 """Tests for sensor entities (Pico + Polaris)."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, PropertyMock
 
 import pytest
 
+import custom_components.open_pico.sensor as sensor_module
 from custom_components.open_pico.sensor import (
     PicoTemperatureSensor,
     PicoHumiditySensor,
@@ -16,6 +18,8 @@ from custom_components.open_pico.sensor import (
     PicoSupplyCO2Sensor,
     PicoAirflowPhaseSensor,
     PicoFirmwareSensor,
+    PicoLastBootSensor,
+    PicoMemoryFreeSensor,
     PolarisZoneTemperatureSensor,
     PolarisZoneHumiditySensor,
     PolarisOperatingModeSensor,
@@ -224,6 +228,74 @@ class TestPicoFirmwareSensor:
         pico_coordinator.data.device_info.firmware_note = ""
         assert sensor.extra_state_attributes == {}
 
+
+
+class TestPicoMemoryFreeSensor:
+    @pytest.fixture
+    def sensor(self, pico_coordinator):
+        pico_coordinator.data.system = MagicMock(memory_free=96996)
+        return PicoMemoryFreeSensor(pico_coordinator, 0)
+
+    def test_unique_id(self, sensor, pico_coordinator):
+        assert sensor.unique_id == f"{DOMAIN}_memory_free_{pico_coordinator.family_name}"
+
+    def test_is_diagnostic_and_disabled_by_default(self, sensor):
+        assert sensor.entity_category == EntityCategory.DIAGNOSTIC
+        assert sensor.entity_registry_enabled_default is False
+
+    def test_native_value(self, sensor):
+        assert sensor.native_value == 96996
+
+    def test_native_value_missing_key(self, sensor, pico_coordinator):
+        # The library defaults a missing memfree to 0.
+        pico_coordinator.data.system.memory_free = 0
+        assert sensor.native_value is None
+
+    def test_native_value_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
+        assert sensor.native_value is None
+
+
+class TestPicoLastBootSensor:
+    NOW = datetime(2026, 12, 9, 22, 20, 0, tzinfo=timezone.utc)
+
+    @pytest.fixture
+    def sensor(self, pico_coordinator, monkeypatch):
+        monkeypatch.setattr(sensor_module.dt_util, "utcnow", lambda: self.NOW)
+        # Real value: about 38.4 days of uptime
+        pico_coordinator.data.system = MagicMock(uptime=3_318_984_505)
+        return PicoLastBootSensor(pico_coordinator, 0)
+
+    def test_unique_id(self, sensor, pico_coordinator):
+        assert sensor.unique_id == f"{DOMAIN}_last_boot_{pico_coordinator.family_name}"
+
+    def test_is_diagnostic_and_disabled_by_default(self, sensor):
+        assert sensor.entity_category == EntityCategory.DIAGNOSTIC
+        assert sensor.entity_registry_enabled_default is False
+
+    def test_native_value_reads_milliseconds(self, sensor):
+        assert sensor.native_value == (self.NOW - timedelta(milliseconds=3_318_984_505)).replace(microsecond=0)
+
+    def test_native_value_stable_across_poll_jitter(self, sensor, pico_coordinator, monkeypatch):
+        first = sensor.native_value
+        # 5 s later the counter grew by 6 s: the computed boot moves by 1 s.
+        monkeypatch.setattr(sensor_module.dt_util, "utcnow", lambda: self.NOW + timedelta(seconds=5))
+        pico_coordinator.data.system.uptime = 3_318_984_505 + 6_000
+        assert sensor.native_value == first
+
+    def test_native_value_follows_a_reboot(self, sensor, pico_coordinator):
+        sensor.native_value
+        pico_coordinator.data.system.uptime = 30_000
+        assert sensor.native_value == self.NOW - timedelta(seconds=30)
+
+    def test_native_value_missing_key(self, sensor, pico_coordinator):
+        # The library defaults a missing up_time to 0.
+        pico_coordinator.data.system.uptime = 0
+        assert sensor.native_value is None
+
+    def test_native_value_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
+        assert sensor.native_value is None
 
 # ─── Polaris sensors ─────────────────────────────────────────────────────────
 
