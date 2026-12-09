@@ -215,6 +215,12 @@
           }
         }
       },
+      "memory_free": {
+        "name": "Memoria libera"
+      },
+      "last_boot": {
+        "name": "Ultimo avvio"
+      },
       "polaris_operating_mode": {
         "name": "Modalità Operativa",
         "state": {

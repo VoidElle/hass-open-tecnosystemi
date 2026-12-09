@@ -203,6 +203,12 @@
           }
         }
       },
+      "memory_free": {
+        "name": "Free memory"
+      },
+      "last_boot": {
+        "name": "Last boot"
+      },
       "polaris_operating_mode": {
         "name": "Operating Mode",
         "state": {
