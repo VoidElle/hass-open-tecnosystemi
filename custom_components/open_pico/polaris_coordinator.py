@@ -426,7 +426,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
 
         Args:
             zone_id: The zone to update.
-            value: 0=Auto, 1=A1, 2=A2, 3=A3.
+            value: 16=Auto, 1=A1, 2=A2, 3=A3.
 
         The library's update_zone checks zone.serranda != -1 to decide
         whether to include shu_set in the command.  For MiniDiscovery2X
