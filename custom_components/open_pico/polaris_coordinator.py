@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Coroutine
-from contextlib import nullcontext
+from collections.abc import AsyncIterator, Coroutine
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 import logging
+import time
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -22,6 +23,13 @@ _LOGGER = logging.getLogger(__name__)
 # The Polaris CU needs time to process commands; polling too
 # soon returns stale state, causing the UI to "bounce back".
 _CMD_SETTLE_DELAY = 1.0
+
+# Minimum pause (seconds) between the end of one exchange with the CU and the
+# start of the next, for commands and polls alike. The CU frees its TCP slot
+# slowly after a connection closes: a new connection opened sooner times out
+# and can lock the CU up for tens of seconds (probe in issue #27), e.g. when an
+# automation turns on several zones at once. 1s was always enough in the probe.
+_MIN_TCP_GAP = 1.0
 
 # Maximum zone detail requests per poll cycle.
 # Fetching all zones at once can exceed the setup timeout (30s) or
@@ -94,6 +102,8 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         # concurrent connections -- multiple simultaneous requests cause
         # it to stop responding entirely, requiring a physical reset.
         self._tcp_lock = asyncio.Lock()
+        # time.monotonic() at the end of the last exchange with the CU.
+        self._last_tcp_end: float | None = None
 
         super().__init__(
             hass,
@@ -218,7 +228,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             # One TCP connection for stato_r and the zone requests of a poll: a new
             # connection opened right after the previous one closed times out and can
             # lock the CU up for tens of seconds (issue #27). The cloud has no session.
-            async with self._tcp_lock, (nullcontext() if self._cloud else self.client.session()):
+            async with self._tcp_slot(), (nullcontext() if self._cloud else self.client.session()):
                 device, zones = await self.client.async_update()
                 if not zones and self.data and self.data.zones:
                     # Default state a rebooting CU reports (issue #27): keep the last good data.
@@ -336,6 +346,27 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         """Return cached zone details (from stato_zona)."""
         return self._zone_details
 
+    # ─── TCP access ──────────────────────────────────────────────────
+
+    @asynccontextmanager
+    async def _tcp_slot(self) -> AsyncIterator[None]:
+        """Hold the TCP lock, starting at least _MIN_TCP_GAP after the last exchange.
+
+        Every exchange with the CU (poll, command, serranda) goes through here,
+        so back-to-back commands, or a command right after a poll, are spaced
+        out instead of opening a new connection while the CU is still freeing
+        the previous one. The cloud backend needs no spacing.
+        """
+        async with self._tcp_lock:
+            if not self._cloud and self._last_tcp_end is not None:
+                wait = self._last_tcp_end + _MIN_TCP_GAP - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+            try:
+                yield
+            finally:
+                self._last_tcp_end = time.monotonic()
+
     # ─── Command helper ──────────────────────────────────────────────
 
     async def _command(
@@ -346,12 +377,13 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         """Send a command under the TCP lock, wait, then refresh.
 
         All control methods follow the same pattern:
-        1. Acquire the TCP lock (serialize with polling).
+        1. Acquire the TCP slot (serialized with polling, spaced from the
+           previous exchange).
         2. Send the command.
         3. Wait for the CU to process the change.
         4. Request a data refresh so the UI updates.
         """
-        async with self._tcp_lock:
+        async with self._tcp_slot():
             await coro
         await asyncio.sleep(self._command_delay if delay is None else delay)
         await self.async_request_refresh()
@@ -442,7 +474,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
 
         # Send the command under the lock, restoring zone.serranda
         # before releasing so no other command sees the override.
-        async with self._tcp_lock:
+        async with self._tcp_slot():
             old_serranda = zone.serranda
             zone.serranda = value
             try:
