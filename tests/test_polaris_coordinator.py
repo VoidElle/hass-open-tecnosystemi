@@ -73,6 +73,84 @@ class TestPolarisCoordinatorControl:
         mock_polaris_client.set_heating_mode.assert_called_once()
 
 
+class TestPolarisTcpSpacing:
+    """Exchanges with the CU start at least _MIN_TCP_GAP apart (issue #27)."""
+
+    async def test_back_to_back_commands_are_spaced(self, real_polaris_coordinator, monkeypatch):
+        """An automation turning on several zones at once must not burst connections."""
+        import time as real_time
+
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        coord = real_polaris_coordinator
+        gap = 0.05
+        monkeypatch.setattr(mod, "_MIN_TCP_GAP", gap)
+        coord._command_delay = 0
+        spans = []
+
+        async def command(*_args, **_kwargs):
+            start = real_time.monotonic()
+            await asyncio.sleep(0.01)  # the exchange itself
+            spans.append((start, real_time.monotonic()))
+
+        coord.client.turn_on.side_effect = command
+        coord.client.turn_off.side_effect = command
+        await asyncio.gather(
+            coord.async_turn_on(), coord.async_turn_off(), coord.async_turn_on(),
+        )
+        assert len(spans) == 3
+        for (_, prev_end), (next_start, _) in zip(spans, spans[1:]):
+            assert next_start - prev_end >= gap * 0.9
+
+    async def test_no_wait_when_gap_already_elapsed(self, real_polaris_coordinator, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        coord = real_polaris_coordinator
+        monkeypatch.setattr(mod.time, "monotonic", lambda: 500.0)
+        coord._last_tcp_end = 500.0 - mod._MIN_TCP_GAP - 0.1
+        sleep = AsyncMock()
+        monkeypatch.setattr(mod.asyncio, "sleep", sleep)
+        async with coord._tcp_slot():
+            pass
+        sleep.assert_not_awaited()
+
+    async def test_poll_waits_after_command(self, real_polaris_coordinator, mock_polaris_client, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        coord = real_polaris_coordinator
+        monkeypatch.setattr(mod.time, "monotonic", lambda: 200.0)
+        coord._last_tcp_end = 199.7  # a command ended 0.3s ago
+        sleep = AsyncMock()
+        monkeypatch.setattr(mod.asyncio, "sleep", sleep)
+        mock_polaris_client.async_update.return_value = (make_polaris_device(), [])
+        coord.data = None
+        await coord._async_update_data()
+        sleep.assert_any_await(pytest.approx(0.7))
+
+    async def test_cloud_not_spaced(self, cloud_coordinator, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        coord = cloud_coordinator
+        monkeypatch.setattr(mod.time, "monotonic", lambda: 300.0)
+        coord._last_tcp_end = 300.0
+        sleep = AsyncMock()
+        monkeypatch.setattr(mod.asyncio, "sleep", sleep)
+        async with coord._tcp_slot():
+            pass
+        sleep.assert_not_awaited()
+
+    async def test_slot_released_and_stamped_on_error(self, real_polaris_coordinator, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        coord = real_polaris_coordinator
+        monkeypatch.setattr(mod.time, "monotonic", lambda: 42.0)
+        with pytest.raises(RuntimeError):
+            async with coord._tcp_slot():
+                raise RuntimeError("boom")
+        assert not coord._tcp_lock.locked()
+        assert coord._last_tcp_end == 42.0
+
+
 class TestPolarisCoordinatorTemperature:
     @pytest.mark.parametrize("coordinator_fixture,delay", [
         ("real_polaris_coordinator", 1.0),
