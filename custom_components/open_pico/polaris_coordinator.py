@@ -482,17 +482,18 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             finally:
                 zone.serranda = old_serranda
 
-        # Update the cache before the refresh so the UI shows the new position
-        # immediately. Write only the fields the module uses: shu on Stealth2X,
-        # EV on MiniDiscovery2X (shu == -1). Writing shu there would make the
-        # merge set zone.serranda and add shu_set to every later command; writing
-        # EV on Stealth2X would overwrite its valve state.
+        # Update the cached setpoint before the refresh so the UI shows the new
+        # swing mode immediately. Write only the setpoint field the module uses:
+        # shu_set on Stealth2X, EV_set on MiniDiscovery2X (shu == -1). Leave the
+        # reported shu/EV alone: they use another encoding (reported 0 = closed,
+        # setpoint 0 = Auto) and the damper sensors read them, so the next
+        # stato_zona refresh must fill them in.
         detail = self._zone_details.get(zone_id)
         if detail:
             if detail.get("shu", -1) != -1:
-                detail["shu"] = detail["shu_set"] = value
+                detail["shu_set"] = value
             else:
-                detail["EV"] = detail["EV_set"] = value
+                detail["EV_set"] = value
             self.async_update_listeners()
 
         # Serranda needs more time to settle than other commands.

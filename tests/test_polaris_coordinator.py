@@ -514,21 +514,22 @@ class TestPolarisSetZoneSerranda:
         await detail_coordinator.async_set_zone_serranda(99, 2)
         mock_polaris_client.set_zone_serranda.assert_not_called()
 
-    async def test_mini_cache_writes_ev_only(self, detail_coordinator):
+    async def test_mini_cache_writes_ev_set_only(self, detail_coordinator):
         # MiniDiscovery2X: writing shu would make the merge set zone.serranda
         # and add shu_set to every later command (issue #23 item 5).
+        # The reported EV keeps its value until the next stato_zona refresh.
         detail_coordinator._zone_details[1] = dict(MINI_DETAIL)
         await detail_coordinator.async_set_zone_serranda(1, 3)
         detail = detail_coordinator.zone_details[1]
-        assert (detail["EV"], detail["EV_set"]) == (3, 3)
+        assert (detail["EV"], detail["EV_set"]) == (2, 3)
         assert (detail["shu"], detail["shu_set"]) == (-1, -1)
 
-    async def test_stealth_cache_writes_shu_only(self, detail_coordinator):
+    async def test_stealth_cache_writes_shu_set_only(self, detail_coordinator):
         # Stealth2X: EV is the valve state and must not be overwritten.
         detail_coordinator._zone_details[1] = dict(STEALTH_DETAIL)
         await detail_coordinator.async_set_zone_serranda(1, 3)
         detail = detail_coordinator.zone_details[1]
-        assert (detail["shu"], detail["shu_set"]) == (3, 3)
+        assert (detail["shu"], detail["shu_set"]) == (1, 3)
         assert (detail["EV"], detail["EV_set"]) == (0, 0)
 
     async def test_cache_updated_and_pushed_before_refresh(self, detail_coordinator):
