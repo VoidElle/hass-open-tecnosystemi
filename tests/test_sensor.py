@@ -22,7 +22,9 @@ from custom_components.open_pico.sensor import (
     PicoMemoryFreeSensor,
     PolarisZoneTemperatureSensor,
     PolarisZoneHumiditySensor,
+    PolarisZoneDamperSensor,
     PolarisOperatingModeSensor,
+    async_setup_entry,
 )
 from homeassistant.const import EntityCategory
 
@@ -398,6 +400,105 @@ class TestPolarisZoneHumiditySensor:
     def test_native_value_missing_zone(self, sensor, polaris_coordinator):
         polaris_coordinator.data.zones = []
         assert sensor.native_value is None
+
+
+class TestPolarisZoneDamperSensor:
+    @pytest.fixture
+    def sensor(self, polaris_coordinator):
+        return PolarisZoneDamperSensor(polaris_coordinator, 1)
+
+    @pytest.mark.parametrize("level,percentage,icon", [
+        (0, 0, "mdi:valve-closed"),
+        (1, 33, "mdi:valve"),
+        (2, 67, "mdi:valve"),
+        (3, 100, "mdi:valve-open"),
+        (0x10, 0, "mdi:valve-closed"),
+        (0x11, 33, "mdi:valve"),
+        (0x12, 67, "mdi:valve"),
+        (0x13, 100, "mdi:valve-open"),
+        (0x21, 33, "mdi:valve"),
+        (-1, None, "mdi:help-circle-outline"),
+        (None, None, "mdi:help-circle-outline"),
+        (4, None, "mdi:help-circle-outline"),
+        (7, None, "mdi:help-circle-outline"),
+    ])
+    def test_reported_position(self, sensor, polaris_coordinator, level, percentage, icon):
+        polaris_coordinator.data.zones[0].serranda = level
+        polaris_coordinator.data.zones[0].serranda_set = 3
+        assert sensor.native_value == percentage
+        assert sensor.icon == icon
+
+    def test_metadata(self, sensor, polaris_coordinator):
+        assert sensor.unique_id == f"polaris_{polaris_coordinator.serial}_zone_1_damper"
+        assert sensor.name == "Living Room Damper"
+        assert sensor.native_unit_of_measurement == "%"
+        assert sensor.state_class == "measurement"
+        assert sensor.suggested_display_precision == 0
+        assert sensor.device_class is None
+        assert sensor.should_poll is False
+        assert sensor.available is True
+        assert (DOMAIN, f"polaris_{polaris_coordinator.serial}") in sensor.device_info["identifiers"]
+
+    def test_delayed_details_and_updates(self, sensor, polaris_coordinator):
+        polaris_coordinator.data.zones[0].serranda = -1
+        assert sensor.native_value is None
+        polaris_coordinator.zone_details[1] = {"shu": 1, "shu_set": 3}
+        sensor._handle_coordinator_update()
+        assert sensor.native_value == 33
+        sensor.async_write_ha_state.assert_called_once()
+        polaris_coordinator.zone_details[1]["shu"] = 2
+        assert sensor.native_value == 67
+
+    @pytest.mark.parametrize("detail,expected", [
+        ({"shu": -1, "EV": 2, "EV_set": 3}, 67),
+        ({"shu": 1, "EV": 2, "EV_set": 3}, 33),
+        ({"shu": -1, "EV": 2}, None),
+        ({"shu": -1, "EV": 2, "EV_set": -1}, None),
+        ({"shu": -1, "EV_set": 3}, None),
+        ({"shu": -1, "EV": -1, "EV_set": 3}, None),
+    ])
+    def test_minidiscovery_fallback(self, sensor, polaris_coordinator, detail, expected):
+        polaris_coordinator.zone_details[1] = detail
+        assert sensor.native_value == expected
+
+    @pytest.mark.parametrize("no_data", [False, True])
+    def test_missing_zone(self, sensor, polaris_coordinator, no_data):
+        polaris_coordinator.zone_details[1] = {"shu": 3}
+        if no_data:
+            polaris_coordinator.data = None
+        else:
+            polaris_coordinator.data.zones = []
+        assert sensor.available is False
+        assert sensor.native_value is None
+        assert sensor.icon == "mdi:help-circle-outline"
+        assert sensor.name == "Zone 1 Damper"
+        assert sensor.device_info["model"] == "Polaris 5X"
+
+    def test_failed_poll(self, sensor, polaris_coordinator):
+        polaris_coordinator.last_update_success = False
+        assert sensor.available is False
+
+    def test_independent_zones(self, sensor, polaris_coordinator):
+        polaris_coordinator.data.zones[0].serranda = 1
+        polaris_coordinator.data.zones[1].serranda = 3
+        other = PolarisZoneDamperSensor(polaris_coordinator, 2)
+        assert sensor.native_value == 33
+        assert other.native_value == 100
+        assert sensor.unique_id != other.unique_id
+
+
+async def test_setup_creates_damper_for_each_zone(
+    mock_hass, polaris_config_entry, polaris_coordinator,
+):
+    mock_hass.data[DOMAIN] = {
+        polaris_config_entry.entry_id: {"coordinator": polaris_coordinator},
+    }
+    add_entities = MagicMock()
+    await async_setup_entry(mock_hass, polaris_config_entry, add_entities)
+    entities = add_entities.call_args.args[0]
+    dampers = [entity for entity in entities if isinstance(entity, PolarisZoneDamperSensor)]
+    assert len(entities) == 7
+    assert [sensor._zone_id for sensor in dampers] == [1, 2]
 
 
 class TestPolarisOperatingModeSensor:
