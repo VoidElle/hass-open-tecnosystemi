@@ -46,8 +46,8 @@ _CU_TO_HVAC: dict[tuple[bool, int], HVACMode] = {v: k for k, v in _HVAC_TO_CU.it
 
 # Serranda (damper) position mapping for swing_mode.
 # MiniDiscovery2X modules report serranda via EV/EV_set fields (not shu/shu_set).
-# Values: 0=Auto, 1=A1, 2=A2, 3=A3.
-SERRANDA_OPTIONS = {0: "Auto", 1: "A1", 2: "A2", 3: "A3"}
+# Values: 16=Auto, 1=A1, 2=A2, 3=A3.
+SERRANDA_OPTIONS = {16: "Auto", 1: "A1", 2: "A2", 3: "A3"}
 SERRANDA_LABEL_TO_VALUE = {v: k for k, v in SERRANDA_OPTIONS.items()}
 
 
