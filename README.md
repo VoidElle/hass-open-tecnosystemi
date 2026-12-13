@@ -26,9 +26,6 @@ Open Tecnosystemi is a Home Assistant integration that enables management of Tec
 
 Both device families communicate **over your local network**. Both can also be set up through the Tecnosystemi cloud instead, for units Home Assistant cannot reach on the LAN.
 
-> [!WARNING]
-> **Polaris 5X: the local connection is unstable.** On some units, polling over the LAN makes the CU reboot or stop answering for several minutes ([#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27)). The **cloud connection is stable**: use it for Polaris until this is solved. The local protocol is used here in a way the official app never does (the app polls the LAN only when connected to the CU's own access point), and the maintainer owns only Pico devices. Tests, logs and pull requests from Polaris 5X owners are very welcome.
-
 ## Installation 📦
 ### Via the Marketplace (Recommended) ⭐
 Open Tecnosystemi is available in the Home Assistant **Marketplace**, built into Home Assistant 2026.11 and newer. No custom repository is needed.
