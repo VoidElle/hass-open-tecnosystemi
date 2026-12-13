@@ -124,6 +124,28 @@ class TestPicoFanControl:
         with pytest.raises(HomeAssistantError, match="night mode"):
             await fan.async_set_percentage(50)
 
+    async def test_set_percentage_full_in_night_mode_turns_on(self, fan, pico_coordinator):
+        pico_coordinator.data.is_on = False
+        pico_coordinator.data.support_fan_speed_control = True
+        pico_coordinator.data.operating.night_mode = 1
+        pico_coordinator.async_turn_on = AsyncMock()
+        pico_coordinator.async_set_fan_speed = AsyncMock()
+
+        await fan.async_set_percentage(100)
+        pico_coordinator.async_turn_on.assert_called_once()
+        pico_coordinator.async_set_fan_speed.assert_not_called()
+
+    async def test_set_percentage_full_in_night_mode_when_on(self, fan, pico_coordinator):
+        pico_coordinator.data.is_on = True
+        pico_coordinator.data.support_fan_speed_control = True
+        pico_coordinator.data.operating.night_mode = 1
+        pico_coordinator.async_turn_on = AsyncMock()
+        pico_coordinator.async_set_fan_speed = AsyncMock()
+
+        await fan.async_set_percentage(100)
+        pico_coordinator.async_turn_on.assert_not_called()
+        pico_coordinator.async_set_fan_speed.assert_not_called()
+
     async def test_set_preset_mode_valid(self, fan, pico_coordinator):
         pico_coordinator.async_set_mode = AsyncMock()
         await fan.async_set_preset_mode("extraction")

@@ -121,6 +121,10 @@ class PicoFan(BaseEntity, FanEntity):
 
         # Check if night mode is enabled
         if self.coordinator.night_mode_enabled:
+            # With a single speed step the frontend turns the fan on by
+            # asking for 100%: the device is on by now, leave the speed alone
+            if percentage == 100:
+                return
             raise HomeAssistantError(
                 "Cannot set fan speed while night mode is enabled"
             )
