@@ -17,6 +17,7 @@ from custom_components.open_pico.sensor import (
     PicoSupplyHumiditySensor,
     PicoSupplyCO2Sensor,
     PicoAirflowPhaseSensor,
+    PicoFanDriveSensor,
     PicoFirmwareSensor,
     PicoLastBootSensor,
     PicoMemoryFreeSensor,
@@ -252,6 +253,35 @@ class TestPicoMemoryFreeSensor:
         # The library defaults a missing memfree to 0.
         pico_coordinator.data.system.memory_free = 0
         assert sensor.native_value is None
+
+    def test_native_value_no_data(self, sensor, pico_coordinator):
+        pico_coordinator.data = None
+        assert sensor.native_value is None
+
+
+class TestPicoFanDriveSensor:
+    @pytest.fixture
+    def sensor(self, pico_coordinator):
+        pico_coordinator.data.operating.speed_row = 33
+        return PicoFanDriveSensor(pico_coordinator, 0)
+
+    def test_unique_id(self, sensor, pico_coordinator):
+        assert sensor.unique_id == f"{DOMAIN}_fan_drive_{pico_coordinator.family_name}"
+
+    def test_is_diagnostic_and_disabled_by_default(self, sensor):
+        assert sensor.entity_category == EntityCategory.DIAGNOSTIC
+        assert sensor.entity_registry_enabled_default is False
+
+    def test_is_a_raw_value_without_unit(self, sensor):
+        assert sensor.native_unit_of_measurement is None
+        assert sensor.device_class is None
+
+    def test_native_value(self, sensor):
+        assert sensor.native_value == 33
+
+    def test_native_value_follows_the_airflow_direction(self, sensor, pico_coordinator):
+        pico_coordinator.data.operating.speed_row = 70
+        assert sensor.native_value == 70
 
     def test_native_value_no_data(self, sensor, pico_coordinator):
         pico_coordinator.data = None

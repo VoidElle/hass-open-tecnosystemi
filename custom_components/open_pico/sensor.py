@@ -64,6 +64,7 @@ async def async_setup_entry(
             PicoFirmwareSensor(coordinator, 0),
             PicoMemoryFreeSensor(coordinator, 0),
             PicoLastBootSensor(coordinator, 0),
+            PicoFanDriveSensor(coordinator, 0),
         ])
     elif device_type == "polaris":
         zones = coordinator.data.zones if coordinator.data else []
@@ -420,6 +421,35 @@ class PicoLastBootSensor(BaseEntity, SensorEntity):
         if self._boot is None or abs(boot - self._boot) > self._JITTER:
             self._boot = boot
         return self._boot
+
+
+class PicoFanDriveSensor(BaseEntity, SensorEntity):
+    """Value the Pico drives its fan motor with (spd_row), for debugging.
+
+    It is not a percentage of airflow. The device derives it from the
+    requested speed and from the airflow direction. On two-direction fans it
+    is centred on 50: below 50 the unit supplies air, above 50 it extracts,
+    and the distance from 50 grows with the speed.
+    """
+
+    _attr_translation_key = "fan_drive"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:fan"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_fan_drive_{coordinator.family_name}"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the raw drive value, or None without data."""
+        if not self.coordinator.data or not self.coordinator.data.operating:
+            return None
+        return self.coordinator.data.operating.speed_row
 
 
 # ═══════════════════════════════════════════════════════════════════════

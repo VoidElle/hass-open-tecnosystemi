@@ -4,6 +4,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from homeassistant.components.fan import FanEntityFeature
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.open_pico.fan import PicoFan
@@ -74,6 +75,42 @@ class TestPicoFanState:
         pico_coordinator.data.operating.night_mode = 0
         pico_coordinator.data.operating.speed_requested = 75
         assert fan.percentage == 75
+
+    def test_percentage_is_none_in_night_mode(self, fan, pico_coordinator):
+        # Night mode is slower than the slowest slider position: no percentage fits
+        pico_coordinator.data.support_fan_speed_control = True
+        pico_coordinator.data.operating.night_mode = 1
+        pico_coordinator.data.operating.speed_requested = -10
+        pico_coordinator.data.is_on = True
+        assert fan.percentage is None
+        assert fan.is_on is True
+
+    def test_percentage_is_none_in_night_mode_while_optimistic(self, fan, pico_coordinator):
+        pico_coordinator.data.operating.night_mode = 1
+        fan._optimistic = True
+        fan._attr_percentage = 60
+        assert fan.percentage is None
+
+    def test_set_speed_supported_outside_night_mode(self, fan, pico_coordinator):
+        pico_coordinator.data.operating.night_mode = 0
+        assert fan.supported_features == (
+            FanEntityFeature.TURN_ON
+            | FanEntityFeature.TURN_OFF
+            | FanEntityFeature.PRESET_MODE
+            | FanEntityFeature.SET_SPEED
+        )
+
+    def test_set_speed_not_supported_in_night_mode(self, fan, pico_coordinator):
+        pico_coordinator.data.operating.night_mode = 1
+        assert fan.supported_features == (
+            FanEntityFeature.TURN_ON
+            | FanEntityFeature.TURN_OFF
+            | FanEntityFeature.PRESET_MODE
+        )
+
+    def test_set_speed_supported_without_data(self, fan, pico_coordinator):
+        pico_coordinator.data = None
+        assert FanEntityFeature.SET_SPEED in fan.supported_features
 
     def test_percentage_on_without_speed_support(self, fan, pico_coordinator):
         pico_coordinator.data.support_fan_speed_control = False
@@ -159,6 +196,17 @@ class TestPicoFanControl:
         pico_coordinator.async_turn_on = AsyncMock()
         await fan.async_turn_on()
         pico_coordinator.async_turn_on.assert_called_once()
+
+    async def test_turn_on_in_night_mode(self, fan, pico_coordinator):
+        # Without the speed feature the frontend calls turn_on with no percentage
+        pico_coordinator.data.is_on = False
+        pico_coordinator.data.operating.night_mode = 1
+        pico_coordinator.async_turn_on = AsyncMock()
+        pico_coordinator.async_set_fan_speed = AsyncMock()
+
+        await fan.async_turn_on()
+        pico_coordinator.async_turn_on.assert_called_once()
+        pico_coordinator.async_set_fan_speed.assert_not_called()
 
     async def test_turn_on_with_preset(self, fan, pico_coordinator):
         pico_coordinator.async_turn_on = AsyncMock()

@@ -265,7 +265,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 ### Platform summary
 | Platform | Entity class | `unique_id` suffix | Notes |
 |----------|-------------|-------------------|-------|
-| FAN | `PicoFan` | `fan_<family_name>` | Presets = all modes; speed% only when `supports_fan_speed` and not night mode |
+| FAN | `PicoFan` | `fan_<family_name>` | Presets = all modes; speed% only when `supports_fan_speed` and not night mode. In night mode `percentage` is `None` and `SET_SPEED` is dropped from `supported_features` |
 | SWITCH | `PicoNightModeSwitch` | `night_mode_<family_name>` | `available` gated by `supports_night_mode` |
 | SWITCH | `PicoLEDStatusSwitch` | `led_status_<family_name>` | `led_on_off_breve: 1=ON, 2=OFF` |
 | SELECT | `PicoTargetHumiditySelect` | `target_humidity_<family_name>` | `available` gated by `supports_target_humidity` |
@@ -274,6 +274,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 | SENSOR | `PicoSupplyTemperatureSensor`, `PicoSupplyHumiditySensor`, `PicoSupplyCO2Sensor` | `supply_temperature_<family_name>` etc. | Supply air values from `par_ext`, see below |
 | SENSOR | `PicoAirflowPhaseSensor` | `airflow_phase_<family_name>` | `ENUM`: `extraction` / `supply` from `operating.is_extracting` |
 | SENSOR | `PicoFirmwareSensor` | `firmware_<family_name>` | Diagnostic: `fw_ver`, attribute `note` = `fw_note` when not empty |
+| SENSOR | `PicoFanDriveSensor` | `fan_drive_<family_name>` | Diagnostic, disabled by default: `operating.speed_row` (`spd_row`), raw motor drive value, no unit, centred on 50 on two-direction fans |
 | BUTTON | `PicoMaintenanceResetButton` | `reset_maintenance_<family_name>` | `available` only when `needs_clean_filters_maintenance` |
 | BINARY_SENSOR | `PicoMaintenanceBinarySensor` | `filter_maintenance_<family_name>` | `PROBLEM` class; reads `man[0]` |
 
