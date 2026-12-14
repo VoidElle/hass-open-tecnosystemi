@@ -209,6 +209,9 @@
       "last_boot": {
         "name": "Last boot"
       },
+      "fan_drive": {
+        "name": "Fan drive value"
+      },
       "polaris_operating_mode": {
         "name": "Operating Mode",
         "state": {

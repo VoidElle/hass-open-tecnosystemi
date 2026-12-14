@@ -31,13 +31,6 @@ async def async_setup_entry(
 class PicoFan(BaseEntity, FanEntity):
     """Representation of a Pico Fan."""
 
-    _attr_supported_features = (
-        FanEntityFeature.TURN_ON |
-        FanEntityFeature.TURN_OFF |
-        FanEntityFeature.PRESET_MODE |
-        FanEntityFeature.SET_SPEED
-    )
-
     _attr_translation_key = "pico"
 
     def __init__(self, coordinator: MainCoordinator, device_index: int):
@@ -46,6 +39,18 @@ class PicoFan(BaseEntity, FanEntity):
 
         # Set unique_id based on stable user-configured family name
         self._attr_unique_id = f"{DOMAIN}_fan_{coordinator.family_name}"
+
+    @property
+    def supported_features(self) -> FanEntityFeature:
+        """Return the supported features: no speed control while night mode is on."""
+        features = (
+            FanEntityFeature.TURN_ON |
+            FanEntityFeature.TURN_OFF |
+            FanEntityFeature.PRESET_MODE
+        )
+        if not self.coordinator.night_mode_enabled:
+            features |= FanEntityFeature.SET_SPEED
+        return features
 
     @property
     def preset_modes(self) -> list[str]:
@@ -88,13 +93,19 @@ class PicoFan(BaseEntity, FanEntity):
 
     @property
     def percentage(self) -> int | None:
-        """Return the current speed percentage."""
+        """Return the current speed percentage, None while night mode is on.
+
+        Night mode runs the fan below the slowest slider position, so no
+        percentage describes it (the official app greys the slider out).
+        """
+        if self.coordinator.night_mode_enabled:
+            return None
         if self._optimistic:
             return self._attr_percentage
         if not self.coordinator.data:
             return None
 
-        if self.coordinator.supports_fan_speed and not self.coordinator.night_mode_enabled:
+        if self.coordinator.supports_fan_speed:
             speed = self.coordinator.fan_speed
             _LOGGER.debug("[%s] percentage: %d%%", self.coordinator.device_name, speed)
             return speed
@@ -121,8 +132,8 @@ class PicoFan(BaseEntity, FanEntity):
 
         # Check if night mode is enabled
         if self.coordinator.night_mode_enabled:
-            # With a single speed step the frontend turns the fan on by
-            # asking for 100%: the device is on by now, leave the speed alone
+            # fan.turn_on can still carry a percentage: with 100% the device
+            # is on by now, leave the speed alone
             if percentage == 100:
                 return
             raise HomeAssistantError(

@@ -86,12 +86,13 @@ class MainCoordinator(DataUpdateCoordinator):
                 raise UpdateFailed("Device returned no status data")
 
             _LOGGER.debug(
-                "[%s] Status: ON=%s, Mode=%s, Temp=%.1f°C, Humidity=%.1f%%, Speed=%d%%",
+                "[%s] Status: ON=%s, Mode=%s, Temp=%.1f°C, Humidity=%.1f%%, Speed=%d%%, Drive=%d",
                 self.device_name,
                 status.is_on,
                 status.operating.mode.name,
                 status.sensors.temperature,
                 status.sensors.humidity,
+                status.operating.speed_requested,
                 status.operating.speed_row
             )
 

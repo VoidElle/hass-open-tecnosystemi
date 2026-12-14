@@ -64,7 +64,10 @@ Main control entity.
 | `natural_ventilation` | Natural ventilation |
 
 Fan speed can be set in Heat Recovery, Extraction, Immission, Comfort Summer and Comfort Winter, while night mode is off. 100% is accepted in any mode outside night mode. In the other cases the fan entity shows only on/off.
-Setting the speed to 0% turns the device off.
+
+Setting the speed to 0% turns the device off, as Home Assistant expects from a fan. The device itself treats a request of 0 as its minimum speed (the left end of the slider in the official app), so the slowest speed reachable from Home Assistant is 1%. The difference is negligible.
+
+While night mode is on, the entity has no speed: `percentage` is empty and the speed slider is not shown, like the greyed-out slider in the official app. Night mode runs the fan slower than the minimum of the slider, so no percentage describes it. Turning the fan on and off and changing the preset mode keep working.
 
 ---
 
@@ -78,8 +81,11 @@ Setting the speed to 0% turns the device off.
 | `sensor.<name>_tvoc` | VOC | ppm | Icon changes with level |
 | `sensor.<name>_eco2` | CO₂ (eCO₂) | ppm | Icon changes with level |
 | `sensor.<name>_firmware` | n/a | n/a | Diagnostic. Firmware version (`fw_ver`), `unknown` when the device does not report it. Attribute `note` holds `fw_note` when present |
+| `sensor.<name>_fan_drive_value` | n/a | n/a | Diagnostic, disabled by default. Raw value the device drives the fan motor with (`spd_row`), see below |
 
 Temperature, humidity and CO2 are the room values the device stores in `par_amb` (the official app reads humidity and CO2 from the same array). The device refreshes them while it extracts room air and holds them while it supplies outdoor air, so they stay steady in the alternating modes (the live readings swing between room air and incoming air at every airflow reversal). The room values are the last extraction readings, so in the alternating modes they can be up to about two minutes old. When `par_amb` has no value, temperature and humidity fall back to the live readings. This happens right after a reboot, and most of the time in Comfort Winter.
+
+**Fan drive value** is meant for debugging. It is not a percentage of airflow: the device derives it from the requested speed and from the airflow direction. On two-direction fans it is centred on 50: below 50 the unit supplies air, above 50 it extracts, and the distance from 50 grows with the speed. On a PICO PRO PLUS a request of 0% reads 34 while supplying and 70 while extracting, 50% reads 17 and 80, 100% reads 1 and 90, and night mode reads 44 and 58. After each airflow reversal the value restarts next to 50 and reaches its target in about 2 seconds. Other models may use different values.
 
 CO2 is valid only when the raw value is between 30000 and 300000 (300 to 3000 ppm), the same rule as the official app. Outside that range, and on models without the CO2 sensor, the entity is `unknown`.
 
@@ -108,7 +114,7 @@ eCO2 and TVOC read 0 on models without the air quality sensor. They also read 0 
 | `switch.<name>_night_mode` | Enables night mode | Available only in modes that support fan speed |
 | `switch.<name>_led_status` | Controls the panel LED | Always available |
 
-When night mode is on, fan speed control is disabled.
+When night mode is on, fan speed control is disabled and the fan entity reports no speed.
 
 ---
 

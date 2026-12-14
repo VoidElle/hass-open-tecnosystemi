@@ -221,6 +221,9 @@
       "last_boot": {
         "name": "Ultimo avvio"
       },
+      "fan_drive": {
+        "name": "Valore pilotaggio ventola"
+      },
       "polaris_operating_mode": {
         "name": "Modalità Operativa",
         "state": {
