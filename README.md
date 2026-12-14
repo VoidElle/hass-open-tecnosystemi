@@ -26,6 +26,9 @@ Open Tecnosystemi is a Home Assistant integration that enables management of Tec
 
 Both device families communicate **over your local network**. Both can also be set up through the Tecnosystemi cloud instead, for units Home Assistant cannot reach on the LAN.
 
+> [!NOTE]
+> **Polaris 5X:** the local connection works well for most users, but with frequent polling some units can still restart from time to time. The cause is under investigation in [#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27). If you see this, use a longer scan interval or the cloud connection.
+
 ## Installation 📦
 ### Via the Marketplace (Recommended) ⭐
 Open Tecnosystemi is available in the Home Assistant **Marketplace**, built into Home Assistant 2026.11 and newer. No custom repository is needed.
