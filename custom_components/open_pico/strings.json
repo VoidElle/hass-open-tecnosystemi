@@ -271,6 +271,15 @@
   "options": {
     "abort": {
       "fixed_polaris_polling": "Local Polaris polling is fixed at 90 seconds to avoid CU resets. There are no options to change."
+    },
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "scan_interval": "Polling Interval (seconds)",
+          "command_delay": "Command Refresh Delay (seconds)"
+        }
+      }
     }
   },
   "selector": {
