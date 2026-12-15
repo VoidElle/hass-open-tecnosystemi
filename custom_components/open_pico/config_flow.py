@@ -23,7 +23,10 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .const import CLOUD_COMMAND_DELAY, CLOUD_SCAN_INTERVAL, DOMAIN, entry_command_delay, entry_scan_interval
+from .const import (
+    CLOUD_COMMAND_DELAY, CLOUD_SCAN_INTERVAL, DOMAIN, POLARIS_MIN_TCP_GAP,
+    entry_command_delay, entry_scan_interval,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,6 +111,10 @@ async def _check_polaris_local(ip: str, pin: str) -> str | None:
         # Allow both the status request and the legacy fallback, if needed.
         await asyncio.wait_for(client.connect(), timeout=45)
         await client.close()
+        # Creating or reloading the entry starts a new coordinator immediately.
+        # Its TCP slot has no record of this validation connection, so give the
+        # CU the same recovery gap as between normal polling sessions.
+        await asyncio.sleep(POLARIS_MIN_TCP_GAP)
     except asyncio.TimeoutError:
         return "timeout"
     except PolarisApiError as err:

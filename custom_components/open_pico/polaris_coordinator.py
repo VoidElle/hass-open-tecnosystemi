@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from open_polaris_local_api import PolarisLocalClient, PolarisApiError, PolarisDevice, PolarisZone
 
-from .const import CLOUD_SCAN_INTERVAL, DOMAIN
+from .const import CLOUD_SCAN_INTERVAL, DOMAIN, POLARIS_MIN_TCP_GAP
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ _POLL_COMMAND_DELAY = 0.3
 # slowly after a connection closes: a new connection opened sooner times out
 # and can lock the CU up for tens of seconds (probe in issue #27), e.g. when an
 # automation turns on several zones at once. 1s was always enough in the probe.
-_MIN_TCP_GAP = 1.0
+_MIN_TCP_GAP = POLARIS_MIN_TCP_GAP
 
 # Seconds before polling once more when the CU did not answer at all, so a
 # short busy spell does not mark every entity unavailable for a whole scan

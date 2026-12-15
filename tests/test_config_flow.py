@@ -319,6 +319,52 @@ class TestStepPicoScanConfirm:
 
 # ─── Polaris: manual ─────────────────────────────────────────────────────────
 
+class TestPolarisValidationGap:
+    @pytest.mark.parametrize("method", ["manual", "scan_confirm", "reconfigure"])
+    async def test_waits_after_close_before_setup_or_reload(self, method):
+        flow = _make_flow()
+        flow._selected_ip = "192.168.1.60"
+        flow._scan_pin = "5678"
+        entry = MagicMock(data={
+            "device_type": "polaris", "ip": "192.168.1.60",
+            "pin": "5678", "name": "CU",
+        })
+        flow._get_reconfigure_entry = MagicMock(return_value=entry)
+        flow.async_update_and_abort = MagicMock(return_value={"type": "abort"})
+        client = MagicMock(connect=AsyncMock(), close=AsyncMock())
+
+        async def check_gap(seconds):
+            assert seconds == 1.0
+            client.connect.assert_awaited_once()
+            client.close.assert_awaited_once()
+            flow.async_create_entry.assert_not_called()
+            flow.async_update_and_abort.assert_not_called()
+
+        with (
+            patch("open_polaris_local_api.PolarisLocalClient", return_value=client),
+            patch("custom_components.open_pico.config_flow.asyncio.sleep",
+                  AsyncMock(side_effect=check_gap)) as sleep,
+        ):
+            if method == "manual":
+                await flow.async_step_polaris_manual({
+                    "ip": "192.168.1.60", "pin": "5678", "name": "CU",
+                })
+            elif method == "scan_confirm":
+                await flow.async_step_polaris_scan_confirm({"name": "CU"})
+            else:
+                await flow.async_step_reconfigure({
+                    "ip": "192.168.1.60", "pin": "5678",
+                })
+
+        sleep.assert_awaited_once_with(1.0)
+        if method == "reconfigure":
+            flow.async_update_and_abort.assert_called_once()
+            flow.async_create_entry.assert_not_called()
+        else:
+            flow.async_create_entry.assert_called_once()
+            flow.async_update_and_abort.assert_not_called()
+
+
 class TestStepPolarisManual:
     async def test_shows_form_when_no_input(self):
         flow = _make_flow()

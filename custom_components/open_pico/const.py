@@ -8,6 +8,9 @@ DEFAULT_SCAN_INTERVAL = 5
 CLOUD_SCAN_INTERVAL = 30
 CLOUD_COMMAND_DELAY = 3
 
+# Minimum recovery time between consecutive local Polaris TCP connections.
+POLARIS_MIN_TCP_GAP = 1.0
+
 
 def entry_scan_interval(entry) -> int:
     """Configurable polling interval (Pico or cloud): options, setup, then default."""
