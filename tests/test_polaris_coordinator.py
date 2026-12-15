@@ -457,7 +457,58 @@ class TestPolarisZoneDetails:
         mock_polaris_client.get_zone_detail.side_effect = zone
         await detail_coordinator._async_update_data()
         assert calls == ["open", "stato_r", "stato_zona", "close"]
-        mod.asyncio.sleep.assert_not_awaited()
+        mod.asyncio.sleep.assert_awaited_once_with(mod._POLL_COMMAND_DELAY)
+
+    @pytest.mark.parametrize("delay", [0.0, 0.3])
+    async def test_paced_poll_keeps_one_session_and_lock(
+        self, detail_coordinator, mock_polaris_client, monkeypatch, delay,
+    ):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        coord = detail_coordinator
+        monkeypatch.setattr(mod, "_POLL_COMMAND_DELAY", delay)
+        events = []
+        session = MagicMock()
+        session.__aenter__ = AsyncMock(side_effect=lambda *_: events.append("open"))
+        session.__aexit__ = AsyncMock(side_effect=lambda *_: events.append("close"))
+        mock_polaris_client.session = MagicMock(return_value=session)
+
+        async def update():
+            events.append("status")
+            return make_polaris_device(), _zones(1) + _zones(2, num_error=1) + _zones(3)
+
+        async def zone(zone_id):
+            events.append(zone_id)
+            return dict(MINI_DETAIL)
+
+        async def pause(seconds):
+            assert coord._tcp_lock.locked()
+            assert seconds == delay
+            events.append("pause")
+
+        mock_polaris_client.async_update.side_effect = update
+        mock_polaris_client.get_zone_detail.side_effect = zone
+        sleep = AsyncMock(side_effect=pause)
+        monkeypatch.setattr(mod.asyncio, "sleep", sleep)
+        await coord._async_update_data()
+
+        expected = ["open", "status", 1, 3, "close"]
+        if delay:
+            expected = ["open", "status", "pause", 1, "pause", 3, "close"]
+        assert events == expected
+        assert sleep.await_count == (2 if delay else 0)
+        mock_polaris_client.session.assert_called_once()
+        assert not coord._tcp_lock.locked()
+
+    async def test_paced_poll_stops_on_failed_zone(self, detail_coordinator, mock_polaris_client):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1, 2, 3))
+        mock_polaris_client.get_zone_detail.side_effect = [dict(MINI_DETAIL), TimeoutError()]
+        await detail_coordinator._async_update_data()
+        assert [c.args[0] for c in mock_polaris_client.get_zone_detail.await_args_list] == [1, 2]
+        assert [c.args[0] for c in mod.asyncio.sleep.await_args_list] == [mod._POLL_COMMAND_DELAY] * 2
+        assert not detail_coordinator._tcp_lock.locked()
 
     async def test_zone_timeout_aborts_session_and_preserves_partial_progress(
         self, detail_coordinator, mock_polaris_client,
@@ -607,6 +658,7 @@ class TestPolarisCloudCoordinator:
         await cloud_coordinator._async_update_data()
 
         mock_polaris_client.get_zone_detail.assert_not_called()  # stato_zona is local-only
+        cloud_coordinator.sleep.assert_not_awaited()
         assert cloud_coordinator.zone_details[1] == {"shu": 1, "shu_set": 2, "fan": -1, "fan_set": -1, "EV": 0}
 
     async def test_command_waits_command_delay(self, cloud_coordinator, mock_polaris_client):

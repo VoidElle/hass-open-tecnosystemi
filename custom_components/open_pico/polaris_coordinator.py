@@ -23,6 +23,10 @@ _LOGGER = logging.getLogger(__name__)
 # The CU applies commands asynchronously; polling too soon returns stale state.
 _CMD_SETTLE_DELAY = 1.0
 
+# Experimental pause (seconds) between local status/zone reads in one TCP
+# session, giving the CU time to process other work. Set to 0 to disable.
+_POLL_COMMAND_DELAY = 0.3
+
 # Minimum pause (seconds) between the end of one exchange with the CU and the
 # start of the next, for commands and polls alike. The CU frees its TCP slot
 # slowly after a connection closes: a new connection opened sooner times out
@@ -104,6 +108,10 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             if zone.num_error:
                 continue
             try:
+                # Pace status-to-zone and zone-to-zone reads without releasing
+                # the TCP lock or closing the session. No trailing sleep.
+                if _POLL_COMMAND_DELAY > 0:
+                    await asyncio.sleep(_POLL_COMMAND_DELAY)
                 # The local client has a bounded timeout and only one attempt.
                 detail = await self.client.get_zone_detail(zone.zone_id)
                 if detail:
