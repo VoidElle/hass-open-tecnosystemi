@@ -20,8 +20,7 @@ from .const import DOMAIN, POLARIS_SCAN_INTERVAL
 _LOGGER = logging.getLogger(__name__)
 
 # Delay (seconds) after sending a command before polling.
-# The Polaris CU needs time to process commands; polling too
-# soon returns stale state, causing the UI to "bounce back".
+# The CU applies commands asynchronously; polling too soon returns stale state.
 _CMD_SETTLE_DELAY = 1.0
 
 # Minimum pause (seconds) between the end of one exchange with the CU and the
@@ -30,29 +29,6 @@ _CMD_SETTLE_DELAY = 1.0
 # and can lock the CU up for tens of seconds (probe in issue #27), e.g. when an
 # automation turns on several zones at once. 1s was always enough in the probe.
 _MIN_TCP_GAP = 1.0
-
-# Maximum zone detail requests per poll cycle.
-# Fetching all zones at once can exceed the setup timeout (30s) or
-# overwhelm the CU.  Instead, fetch a few zones per poll cycle and
-# accumulate results across polls.
-_ZONE_DETAILS_PER_POLL = 2
-
-# After initial fetch, refresh one zone every N polls (round-robin).
-# With 6 zones at 30s poll interval and N=3, each zone refreshes
-# every ~18 polls = ~9 min.  This keeps serranda/fancoil values
-# reasonably fresh without adding a stato_zona to every poll.
-_ZONE_REFRESH_INTERVAL = 3
-
-# Maximum consecutive failures before a zone is skipped for details.
-# Reset to 0 on success.  Dynamic SWING_MODE handles the zone
-# showing up one poll after recovery.
-_MAX_ZONE_FAILURES = 3
-
-# Polls without stato_zona after a failed zone request, a failed poll or a
-# blank state. Issue #27: a failed stato_zona is often followed by a CU reboot
-# (blank state, then res=3), and zone requests right after recovery can trigger
-# another one. Status polling goes on as usual.
-_ZONE_PAUSE_POLLS = 3
 
 # Seconds before polling once more when the CU did not answer at all, so a
 # short busy spell does not mark every entity unavailable for a whole scan
@@ -93,10 +69,6 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         self.device_name = device_name
         self.polaris_ip = client.ip
         self._zone_details: dict[int, dict] = {}
-        self._zone_refresh_index: int = 0
-        self._zone_failures: dict[int, int] = {}
-        self._poll_count: int = 0
-        self._zone_pause: int = 0
         # Serialize all TCP communications to the CU.
         # The Polaris CU has a very limited TCP stack and cannot handle
         # concurrent connections -- multiple simultaneous requests cause
@@ -122,83 +94,26 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             return self.client.serial
         return self.client.ip.replace(".", "_")
 
-    # ─── Zone detail fetching (incremental + refresh) ───────────────
+    # ─── Zone detail fetching ────────────────────────────────────────
 
-    def _zones_needing_details(self, zones: list[PolarisZone]) -> list[PolarisZone]:
-        """Return zones that still need stato_zona data.
-
-        Skips zones that already have details cached, zones with
-        errors (num_error != 0), and zones that have failed too
-        many times consecutively.
-        """
-        return [
-            z for z in zones
-            if z.zone_id not in self._zone_details
-            and not z.num_error
-            and self._zone_failures.get(z.zone_id, 0) < _MAX_ZONE_FAILURES
-        ]
-
-    async def _async_fetch_zone_details_incremental(
+    async def _async_fetch_zone_details(
         self, zones: list[PolarisZone],
     ) -> None:
-        """Fetch stato_zona for a few zones per call, storing each result
-        immediately so partial progress is never lost.
-
-        Two modes:
-        - Initial: fetch missing zones, up to _ZONE_DETAILS_PER_POLL per cycle.
-        - Refresh: after all zones are cached, rotate through one zone per
-          _ZONE_REFRESH_INTERVAL polls in round-robin to keep serranda/fancoil
-          values fresh.
-        """
-        pending = self._zones_needing_details(zones)
-
-        if pending:
-            # Initial fetch: get missing zones
-            batch = pending[:_ZONE_DETAILS_PER_POLL]
-        else:
-            # Refresh: only run every N polls to reduce CU load
-            if self._poll_count % _ZONE_REFRESH_INTERVAL != 0:
-                return
-            valid_zones = [z for z in zones if not z.num_error]
-            if not valid_zones:
-                return
-            idx = self._zone_refresh_index % len(valid_zones)
-            batch = [valid_zones[idx]]
-            self._zone_refresh_index = idx + 1
-
-        for zone in batch:
+        """Fetch every zone's stato_zona each poll, preserving cached data on errors."""
+        for zone in zones:
             try:
                 async with asyncio.timeout(self.client.timeout + 1):
                     detail = await self.client.get_zone_detail(zone.zone_id)
                 if detail:
                     self._zone_details[zone.zone_id] = detail
-                    self._zone_failures.pop(zone.zone_id, None)
                     _LOGGER.debug(
                         "[%s] Fetched details for zone %d (%s)",
                         self.device_name, zone.zone_id, zone.name,
                     )
             except Exception as err:
-                fails = self._zone_failures.get(zone.zone_id, 0) + 1
-                self._zone_failures[zone.zone_id] = fails
                 _LOGGER.warning(
-                    "[%s] Failed to fetch details for zone %d (failure %d in a row), "
-                    "pausing zone requests for %d polls: %r",
-                    self.device_name, zone.zone_id, fails, _ZONE_PAUSE_POLLS, err,
-                )
-                self._zone_pause = _ZONE_PAUSE_POLLS
-                break  # the CU may be rebooting: no more zones this poll
-
-        if pending:
-            remaining = len(pending) - len(batch)
-            if remaining > 0:
-                _LOGGER.debug(
-                    "[%s] Zone details: %d cached, %d remaining",
-                    self.device_name, len(self._zone_details), remaining,
-                )
-            else:
-                _LOGGER.info(
-                    "[%s] All zone details fetched (%d zones)",
-                    self.device_name, len(self._zone_details),
+                    "[%s] Failed to fetch details for zone %d: %r",
+                    self.device_name, zone.zone_id, err,
                 )
 
     # ─── Main update ─────────────────────────────────────────────────
@@ -234,14 +149,8 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
                     # Default state a rebooting CU reports (issue #27): keep the last good data.
                     raise PolarisApiError("CU reported no zones, probably rebooting")
 
-                # Incrementally fetch zone details (serranda/fancoil).
+                # Fetch zone details (serranda/fancoil) on every poll.
                 # stato_zona returns per-zone data not included in stato_r.
-                # We fetch a few zones per poll cycle and accumulate results,
-                # so a single slow/errored zone never blocks the others.
-                #
-                # Skip on the first refresh (self.data is None) because it
-                # runs inside the 30s setup timeout in __init__.py; a single
-                # slow zone could fail the whole setup.
                 if self._cloud:
                     # stato_zona is local-only, but GetCUState zones already carry
                     # its serranda/fancoil fields: rebuild the cache from them.
@@ -253,13 +162,8 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
                         }
                         for z in zones
                     }
-                elif zones and self.data is not None:
-                    if self._zone_pause:
-                        self._zone_pause -= 1
-                    else:
-                        await self._async_fetch_zone_details_incremental(zones)
-
-            self._poll_count += 1
+                else:
+                    await self._async_fetch_zone_details(zones)
 
             # Merge cached serranda/fancoil data into zone objects.
             # The library's update_zone() checks zone.serranda != -1 and
@@ -319,8 +223,6 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             return PolarisData(device=device, zones=zones)
 
         except Exception as err:
-            # A failed poll usually means a busy or rebooting CU: rest it from stato_zona.
-            self._zone_pause = _ZONE_PAUSE_POLLS
             if isinstance(err, PolarisApiError):
                 raise UpdateFailed(f"Polaris error: {err}") from err
             if isinstance(err, TimeoutError):
@@ -372,7 +274,6 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
     async def _command(
         self,
         coro: Coroutine[Any, Any, Any],
-        delay: float | None = None,
     ) -> None:
         """Send a command under the TCP lock, wait, then refresh.
 
@@ -380,12 +281,12 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         1. Acquire the TCP slot (serialized with polling, spaced from the
            previous exchange).
         2. Send the command.
-        3. Wait for the CU to process the change.
+        3. Wait for the CU or cloud backend to process the change.
         4. Request a data refresh so the UI updates.
         """
         async with self._tcp_slot():
             await coro
-        await asyncio.sleep(self._command_delay if delay is None else delay)
+        await asyncio.sleep(self._command_delay)
         await self.async_request_refresh()
 
     # ─── Control methods: device-level ───────────────────────────────

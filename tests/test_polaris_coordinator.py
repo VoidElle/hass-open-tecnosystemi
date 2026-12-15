@@ -324,14 +324,17 @@ class TestPolarisCoordinatorUpdateData:
             await real_polaris_coordinator._async_update_data()
 
 
-    async def test_failed_poll_pauses_zone_requests(self, real_polaris_coordinator, mock_polaris_client):
+    async def test_failed_poll_does_not_pause_zone_requests(self, detail_coordinator, mock_polaris_client):
         from homeassistant.helpers.update_coordinator import UpdateFailed
         from open_polaris_local_api import PolarisApiError
-        from custom_components.open_pico.polaris_coordinator import _ZONE_PAUSE_POLLS
-        mock_polaris_client.async_update.side_effect = PolarisApiError("stato error: res=3")
+        mock_polaris_client.async_update.side_effect = [
+            PolarisApiError("stato error: res=3"),
+            (make_polaris_device(), _zones(1, 2)),
+        ]
         with pytest.raises(UpdateFailed):
-            await real_polaris_coordinator._async_update_data()
-        assert real_polaris_coordinator._zone_pause == _ZONE_PAUSE_POLLS
+            await detail_coordinator._async_update_data()
+        await detail_coordinator._async_update_data()
+        assert [c.args[0] for c in mock_polaris_client.get_zone_detail.await_args_list] == [1, 2]
 
     async def test_blank_state_after_zones_fails(self, real_polaris_coordinator, mock_polaris_client):
         """A rebooting CU reports zones=0: must not overwrite the last good data."""
@@ -347,7 +350,7 @@ class TestPolarisCoordinatorShutdown:
         mock_polaris_client.close.assert_called_once()
 
 
-# ─── Incremental zone details (issue #23 / PR #24) ───────────────────────────
+# ─── Zone details ─────────────────────────────────────────────────────────
 
 MINI_DETAIL = {"shu": -1, "shu_set": -1, "EV": 2, "EV_set": 2, "fan": -1, "fan_set": -1}
 STEALTH_DETAIL = {"shu": 1, "shu_set": 1, "EV": 0, "EV_set": 0, "fan": 3, "fan_set": 3}
@@ -369,55 +372,51 @@ def _zones(*ids, **kwargs):
     return [make_polaris_zone(zone_id=i, **kwargs) for i in ids]
 
 
-class TestPolarisZoneDetailsIncremental:
-    async def test_first_refresh_skips_details(self, detail_coordinator, mock_polaris_client):
-        # First refresh runs under the 30s setup timeout: no stato_zona allowed.
+class TestPolarisZoneDetails:
+    async def test_first_refresh_fetches_details(self, detail_coordinator, mock_polaris_client):
         detail_coordinator.data = None
         await detail_coordinator._async_update_data()
-        mock_polaris_client.get_zone_detail.assert_not_called()
+        assert [c.args[0] for c in mock_polaris_client.get_zone_detail.await_args_list] == [1, 2]
 
-    async def test_fetches_at_most_two_missing_zones_per_poll(self, detail_coordinator, mock_polaris_client):
+    async def test_fetches_all_zones_each_poll(self, detail_coordinator, mock_polaris_client):
         mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1, 2, 3))
         await detail_coordinator._async_update_data()
-        assert [c.args[0] for c in mock_polaris_client.get_zone_detail.call_args_list] == [1, 2]
-        assert set(detail_coordinator.zone_details) == {1, 2}
+        assert [c.args[0] for c in mock_polaris_client.get_zone_detail.call_args_list] == [1, 2, 3]
+        assert set(detail_coordinator.zone_details) == {1, 2, 3}
 
+        mock_polaris_client.get_zone_detail.reset_mock()
         await detail_coordinator._async_update_data()
+        assert [c.args[0] for c in mock_polaris_client.get_zone_detail.call_args_list] == [1, 2, 3]
         assert set(detail_coordinator.zone_details) == {1, 2, 3}
 
     async def test_failed_zone_succeeds_on_next_poll(self, detail_coordinator, mock_polaris_client):
         mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1, 2))
-        """Issue #27: a failed stato_zona precedes a CU reboot, so zone requests pause."""
-        from custom_components.open_pico.polaris_coordinator import _ZONE_PAUSE_POLLS
         mock_polaris_client.get_zone_detail.side_effect = [
-            TimeoutError("no answer"),             # poll 1: zone 1 fails, zone 2 not tried
-            dict(MINI_DETAIL), dict(MINI_DETAIL),  # after the pause: both zones
+            TimeoutError("no answer"), dict(MINI_DETAIL),
+            dict(MINI_DETAIL), dict(MINI_DETAIL),
         ]
         await detail_coordinator._async_update_data()
-        assert detail_coordinator.zone_details == {}
-        assert detail_coordinator._zone_failures == {1: 1}
-
-        for _ in range(_ZONE_PAUSE_POLLS):
-            await detail_coordinator._async_update_data()
-        assert mock_polaris_client.get_zone_detail.await_count == 1
+        assert set(detail_coordinator.zone_details) == {2}
+        assert mock_polaris_client.get_zone_detail.await_count == 2
 
         await detail_coordinator._async_update_data()
         assert set(detail_coordinator.zone_details) == {1, 2}
-        assert detail_coordinator._zone_failures == {}
+        assert mock_polaris_client.get_zone_detail.await_count == 4
 
-    async def test_zone_skipped_after_max_failures(self, detail_coordinator, mock_polaris_client):
+    async def test_zone_retried_without_failure_limit(self, detail_coordinator, mock_polaris_client):
         mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1))
         mock_polaris_client.get_zone_detail.side_effect = TimeoutError("no answer")
-        from custom_components.open_pico.polaris_coordinator import _ZONE_PAUSE_POLLS
-        for _ in range(1 + 2 * (_ZONE_PAUSE_POLLS + 1)):  # 3 attempts, paused in between
+        for _ in range(5):
             await detail_coordinator._async_update_data()
-        assert detail_coordinator._zone_failures[1] == 3
-        assert detail_coordinator._zones_needing_details(_zones(1)) == []
+        assert mock_polaris_client.get_zone_detail.await_count == 5
+        mock_polaris_client.get_zone_detail.side_effect = None
+        await detail_coordinator._async_update_data()
+        assert set(detail_coordinator.zone_details) == {1}
 
-    async def test_errored_zones_not_fetched(self, detail_coordinator, mock_polaris_client):
+    async def test_errored_zones_also_fetched(self, detail_coordinator, mock_polaris_client):
         mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1, num_error=1))
         await detail_coordinator._async_update_data()
-        mock_polaris_client.get_zone_detail.assert_not_called()
+        mock_polaris_client.get_zone_detail.assert_awaited_once_with(1)
 
     async def test_poll_runs_inside_one_session(self, detail_coordinator, mock_polaris_client):
         """stato_r and stato_zona of a poll share one connection (issue #27)."""
@@ -453,22 +452,15 @@ class TestPolarisZoneDetailsIncremental:
         mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1))
         mock_polaris_client.get_zone_detail.side_effect = hang
         await asyncio.wait_for(detail_coordinator._async_update_data(), timeout=5)
-        assert detail_coordinator._zone_failures == {1: 1}
+        mock_polaris_client.get_zone_detail.assert_awaited_once_with(1)
+        assert detail_coordinator.zone_details == {}
 
-    async def test_refresh_round_robin_every_n_polls(self, detail_coordinator, mock_polaris_client):
-        from custom_components.open_pico.polaris_coordinator import _ZONE_REFRESH_INTERVAL
-
-        mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1, 2))
-        await detail_coordinator._async_update_data()  # initial fetch: both zones
-        mock_polaris_client.get_zone_detail.reset_mock()
-
-        fetched = []
-        for _ in range(2 * _ZONE_REFRESH_INTERVAL):
-            await detail_coordinator._async_update_data()
-            fetched += [c.args[0] for c in mock_polaris_client.get_zone_detail.call_args_list]
-            mock_polaris_client.get_zone_detail.reset_mock()
-        # One refresh per interval, alternating zones.
-        assert fetched == [1, 2]
+    async def test_failed_refresh_preserves_cached_details(self, detail_coordinator, mock_polaris_client):
+        mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1))
+        await detail_coordinator._async_update_data()
+        mock_polaris_client.get_zone_detail.side_effect = TimeoutError("no answer")
+        await detail_coordinator._async_update_data()
+        assert detail_coordinator.zone_details[1] == MINI_DETAIL
 
 
 class TestPolarisZoneDetailsMerge:
@@ -592,8 +584,15 @@ class TestPolarisCloudCoordinator:
         mock_polaris_client.device = None
         assert cloud_coordinator.serial == "CU1"
 
-    async def test_local_command_keeps_default_delay(self, detail_coordinator, mock_polaris_client):
+    async def test_local_command_waits_settle_delay(self, detail_coordinator, mock_polaris_client):
         import custom_components.open_pico.polaris_coordinator as mod
 
         await detail_coordinator.async_turn_on()
-        mod.asyncio.sleep.assert_awaited_once_with(1.0)
+        mod.asyncio.sleep.assert_awaited_once_with(mod._CMD_SETTLE_DELAY)
+
+    async def test_local_serranda_waits_longer_settle_delay(self, detail_coordinator):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        await detail_coordinator.async_set_zone_serranda(1, 2)
+        mod.asyncio.sleep.assert_awaited_once_with(2)
+        detail_coordinator.async_request_refresh.assert_awaited_once()
