@@ -341,6 +341,9 @@ class TestStepPolarisManual:
                 "scan_interval": 30,
             })
 
+            assert MockClient.call_args.kwargs["timeout"] == 20.0
+            assert MockClient.call_args.kwargs["retry_attempts"] == 1
+
         flow.async_create_entry.assert_called_once()
         data = flow.async_create_entry.call_args[1]["data"]
         assert data["device_type"] == "polaris"

@@ -99,12 +99,20 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
     async def _async_fetch_zone_details(
         self, zones: list[PolarisZone],
     ) -> None:
-        """Fetch every zone's stato_zona each poll, preserving cached data on errors."""
+        """Fetch healthy zones, preserving cached data and stopping on failure."""
         for zone in zones:
+            if zone.num_error:
+                continue
             try:
-                async with asyncio.timeout(self.client.timeout + 1):
-                    detail = await self.client.get_zone_detail(zone.zone_id)
+                # The local client has a bounded timeout and only one attempt.
+                detail = await self.client.get_zone_detail(zone.zone_id)
                 if detail:
+                    # Some firmware can deliver a pending reply on a later
+                    # connection. Never cache an explicitly mismatched zone.
+                    if "id_zona" in detail and str(detail["id_zona"]) != str(zone.zone_id):
+                        raise PolarisApiError(
+                            f"Unexpected zone detail id {detail['id_zona']!r}; expected {zone.zone_id}"
+                        )
                     self._zone_details[zone.zone_id] = detail
                     _LOGGER.debug(
                         "[%s] Fetched details for zone %d (%s)",
@@ -112,9 +120,13 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
                     )
             except Exception as err:
                 _LOGGER.warning(
-                    "[%s] Failed to fetch details for zone %d: %r",
+                    "[%s] Failed to fetch details for zone %d: %r; "
+                    "aborting zone polling",
                     self.device_name, zone.zone_id, err,
                 )
+                # A transport failure may have closed the session socket.
+                # Continuing could reconnect without the TCP slot's minimum gap.
+                break
 
     # ─── Main update ─────────────────────────────────────────────────
 
@@ -123,7 +135,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         try:
             return await self._async_poll()
         except UpdateFailed as err:
-            # Not on the first refresh: it runs inside the 30s setup timeout.
+            # Let Home Assistant retry a failed initial setup instead.
             if (
                 self._cloud
                 or self.data is None
@@ -145,9 +157,11 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             # lock the CU up for tens of seconds (issue #27). The cloud has no session.
             async with self._tcp_slot(), (nullcontext() if self._cloud else self.client.session()):
                 device, zones = await self.client.async_update()
-                if not zones and self.data and self.data.zones:
-                    # Default state a rebooting CU reports (issue #27): keep the last good data.
-                    raise PolarisApiError("CU reported no zones, probably rebooting")
+                if not zones and (not self._cloud or (self.data and self.data.zones)):
+                    # Local firmware may return a pending zone reply or a blank
+                    # reboot state (issue #27). At setup this would permanently
+                    # omit zone entities until the integration is reloaded.
+                    raise PolarisApiError("CU reported no zones (invalid or transient status)")
 
                 # Fetch zone details (serranda/fancoil) on every poll.
                 # stato_zona returns per-zone data not included in stato_r.

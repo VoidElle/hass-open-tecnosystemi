@@ -347,6 +347,7 @@ class TestSetupPolarisEntry:
         assert cloud_cls.call_args.kwargs["serial"] == "CU1"
         local_cls.assert_not_called()
         assert coord_cls.call_args.kwargs == {"scan_interval": 30, "command_delay": 3, "cloud": True}
+        mock_polaris_client.connect.assert_awaited_once()
 
     async def test_cloud_uses_entry_intervals(self, mock_hass, mock_polaris_client):
         from custom_components.open_pico import _setup_polaris_entry
@@ -414,6 +415,10 @@ class TestSetupPolarisEntry:
 
         cloud_cls.assert_not_called()
         assert local_cls.call_args.kwargs["ip"] == "192.168.1.50"
+        assert local_cls.call_args.kwargs["timeout"] == 20.0
+        assert local_cls.call_args.kwargs["retry_attempts"] == 1
+        mock_polaris_client.connect.assert_not_awaited()
+        coordinator.async_refresh.assert_awaited_once()
         assert coord_cls.call_args.kwargs == {"scan_interval": 30}
 
     @pytest.mark.parametrize(

@@ -104,8 +104,9 @@ async def _check_polaris_local(ip: str, pin: str) -> str | None:
     from open_polaris_local_api import PolarisApiError, PolarisLocalClient  # noqa: PLC0415
 
     try:
-        client = PolarisLocalClient(ip=ip, pin=pin, timeout=10)
-        await asyncio.wait_for(client.connect(), timeout=15)
+        client = PolarisLocalClient(ip=ip, pin=pin, timeout=20.0, retry_attempts=1)
+        # Allow both the status request and the legacy fallback, if needed.
+        await asyncio.wait_for(client.connect(), timeout=45)
         await client.close()
     except asyncio.TimeoutError:
         return "timeout"
