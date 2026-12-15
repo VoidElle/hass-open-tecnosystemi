@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -22,6 +23,19 @@ def real_polaris_coordinator(mock_hass, mock_polaris_client):
 
 
 class TestPolarisCoordinatorProperties:
+    @pytest.mark.parametrize("requested_interval", [30, 60, 120])
+    def test_local_interval_is_fixed(self, mock_hass, mock_polaris_client, requested_interval):
+        coord = PolarisCoordinator(
+            mock_hass, mock_polaris_client, "Test Polaris", scan_interval=requested_interval,
+        )
+        assert coord.update_interval == timedelta(seconds=90)
+
+    def test_cloud_interval_remains_configurable(self, mock_hass, mock_polaris_client):
+        coord = PolarisCoordinator(
+            mock_hass, mock_polaris_client, "Cloud Polaris", scan_interval=45, cloud=True,
+        )
+        assert coord.update_interval == timedelta(seconds=45)
+
     def test_serial_from_client_device(self, real_polaris_coordinator, mock_polaris_client):
         mock_polaris_client.device.serial = "ABC123"
         assert real_polaris_coordinator.serial == "ABC123"

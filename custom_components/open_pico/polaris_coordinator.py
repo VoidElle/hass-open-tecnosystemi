@@ -15,9 +15,15 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from open_polaris_local_api import PolarisLocalClient, PolarisApiError, PolarisDevice, PolarisZone
 
-from .const import DOMAIN, POLARIS_SCAN_INTERVAL
+from .const import CLOUD_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+# Fixed local polling interval (seconds). Each local command defers cloud
+# reporting for about 62 s (firmware 5.0.17). Polling faster can starve cloud
+# reports, trigger the CU's internal recovery watchdog and restart Wi-Fi,
+# potentially leading to a hardware watchdog reset. Leave a safety margin.
+_LOCAL_SCAN_INTERVAL = 90
 
 # Delay (seconds) after sending a command before polling.
 # The CU applies commands asynchronously; polling too soon returns stale state.
@@ -57,7 +63,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         hass: HomeAssistant,
         client: PolarisLocalClient,
         device_name: str,
-        scan_interval: int = POLARIS_SCAN_INTERVAL,
+        scan_interval: int = CLOUD_SCAN_INTERVAL,
         command_delay: float = _CMD_SETTLE_DELAY,
         cloud: bool = False,
     ) -> None:
@@ -86,7 +92,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             _LOGGER,
             name=f"{DOMAIN} Polaris ({device_name})",
             update_method=self._async_update_data,
-            update_interval=timedelta(seconds=scan_interval),
+            update_interval=timedelta(seconds=scan_interval if cloud else _LOCAL_SCAN_INTERVAL),
         )
 
     @property

@@ -348,6 +348,7 @@ class TestStepPolarisManual:
         data = flow.async_create_entry.call_args[1]["data"]
         assert data["device_type"] == "polaris"
         assert data["ip"] == "192.168.1.60"
+        assert "scan_interval" not in data
 
     async def test_connect_failure_shows_error(self):
         flow = _make_flow()
@@ -427,7 +428,7 @@ class TestStepPolarisScanConfirm:
         flow.async_create_entry.assert_called_once()
         data = flow.async_create_entry.call_args[1]["data"]
         assert data["device_type"] == "polaris"
-        assert data["scan_interval"] == 30
+        assert "scan_interval" not in data
 
     async def test_shows_form_when_no_input(self):
         flow = _make_flow()
@@ -716,6 +717,19 @@ class TestOptionsFlow:
         flow.async_show_form = MagicMock(return_value={"type": "form"})
         await flow.async_step_init()
         assert "command_delay" not in flow.async_show_form.call_args.kwargs["data_schema"]({})
+
+    @pytest.mark.parametrize("user_input", [None, {"scan_interval": 30}])
+    async def test_local_polaris_has_no_configurable_options(self, entry, user_input):
+        entry.data = {"device_type": "polaris", "scan_interval": 60}
+        entry.options = {"scan_interval": 120}
+        flow = OpenPicoOptionsFlow()
+        flow.async_abort = MagicMock(return_value={"type": "abort"})
+        flow.async_show_form = MagicMock()
+        flow.async_create_entry = MagicMock()
+        await flow.async_step_init(user_input)
+        flow.async_abort.assert_called_once_with(reason="fixed_polaris_polling")
+        flow.async_show_form.assert_not_called()
+        flow.async_create_entry.assert_not_called()
 
 
 CLOUD_DATA = {

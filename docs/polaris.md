@@ -17,15 +17,14 @@ Tecnosystemi Polaris 5X HVAC zone controllers (CU), controlled over your local n
 | IP | — | Device LAN IP address |
 | PIN | — | Device PIN |
 | Name | — | Friendly name |
-| Scan interval | 30 s | Poll interval (10–300 s, step 5) |
 
-Keep the scan interval at 30 s or more: the CU has a limited network stack, and polling it too often stops the official app from syncing (it shows "Stato sistema non sincronizzato").
+Local polling is fixed at **90 seconds**. Firmware 5.0.17 postpones cloud-report scheduling for approximately 62 seconds after local commands; sustained faster polling can trigger the CU's recovery watchdog. Avoid frequent forced refreshes or additional local pollers.
 
 ### Scan
 1. Enter your subnet (e.g. `192.168.1.0/24`) and the PIN.
 2. The integration probes TCP port 1235 on every host, sending the PIN, and lists the Polaris CUs that answer.
 3. Already-configured devices are left out.
-4. Pick a device, give it a name and a scan interval.
+4. Pick a device and give it a name.
 
 ### Cloud
 Use it only when the CU is not reachable on your local network.

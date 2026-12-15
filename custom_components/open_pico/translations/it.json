@@ -74,8 +74,7 @@
         "data": {
           "ip": "Indirizzo IP",
           "pin": "PIN",
-          "name": "Nome Dispositivo (opzionale)",
-          "scan_interval": "Intervallo di Polling (secondi)"
+          "name": "Nome Dispositivo (opzionale)"
         }
       },
       "polaris_scan": {
@@ -95,10 +94,9 @@
       },
       "polaris_scan_confirm": {
         "title": "Conferma Dispositivo Polaris",
-        "description": "Trovato Polaris all'indirizzo **{ip}**. Puoi impostare nome e intervallo di polling.",
+        "description": "Trovato Polaris all'indirizzo **{ip}**. Puoi impostare un nome.",
         "data": {
-          "name": "Nome Dispositivo",
-          "scan_interval": "Intervallo di Polling (secondi)"
+          "name": "Nome Dispositivo"
         }
       },
       "pico_cloud": {
@@ -298,6 +296,9 @@
     }
   },
   "options": {
+    "abort": {
+      "fixed_polaris_polling": "Il polling locale di Polaris è fisso a 90 secondi per evitare riavvii della centralina. Non ci sono opzioni da modificare."
+    },
     "step": {
       "init": {
         "title": "Opzioni",

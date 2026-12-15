@@ -71,7 +71,6 @@ class TestPolarisCoolingModes:
     ("data", "options", "expected"),
     [
         ({"device_type": "pico"}, {}, 5),
-        ({"device_type": "polaris"}, {}, 60),
         ({"device_type": "polaris", "connection": "cloud"}, {}, 30),
         ({"device_type": "pico", "connection": "cloud", "scan_interval": 45}, {}, 45),
         ({"device_type": "pico", "scan_interval": 45}, {"scan_interval": 20}, 20),

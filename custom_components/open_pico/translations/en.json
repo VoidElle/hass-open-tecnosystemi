@@ -74,8 +74,7 @@
         "data": {
           "ip": "IP Address",
           "pin": "PIN",
-          "name": "Device Name (optional)",
-          "scan_interval": "Polling Interval (seconds)"
+          "name": "Device Name (optional)"
         }
       },
       "polaris_scan": {
@@ -95,10 +94,9 @@
       },
       "polaris_scan_confirm": {
         "title": "Confirm Polaris Device",
-        "description": "Found Polaris at **{ip}**. You may set a custom name and polling interval.",
+        "description": "Found Polaris at **{ip}**. You may set a custom name.",
         "data": {
-          "name": "Device Name",
-          "scan_interval": "Polling Interval (seconds)"
+          "name": "Device Name"
         }
       },
       "pico_cloud": {
@@ -298,6 +296,9 @@
     }
   },
   "options": {
+    "abort": {
+      "fixed_polaris_polling": "Local Polaris polling is fixed at 90 seconds to avoid CU resets. There are no options to change."
+    },
     "step": {
       "init": {
         "title": "Options",

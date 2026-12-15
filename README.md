@@ -27,7 +27,7 @@ Open Tecnosystemi is a Home Assistant integration that enables management of Tec
 Both device families communicate **over your local network**. Both can also be set up through the Tecnosystemi cloud instead, for units Home Assistant cannot reach on the LAN.
 
 > [!NOTE]
-> **Polaris 5X:** the local connection works well for most users, but with frequent polling some units can still restart from time to time. The cause is under investigation in [#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27). If you see this, use a longer scan interval or the cloud connection.
+> **Polaris 5X:** the local connection works well for most users, but with frequent polling some units can still restart from time to time. The cause is under investigation in [#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27). Local polling is fixed at 90 seconds to reduce this risk. If restarts persist, use the cloud connection.
 
 ## Installation 📦
 ### Via the Marketplace (Recommended) ⭐
@@ -126,14 +126,14 @@ The Tecnosystemi backend allows only one session per account at a time. While th
 
 | Setting | Where | Entries |
 |---|---|---|
-| Polling interval (5–300 s) | **Configure** | all |
+| Polling interval (5–300 s) | **Configure** | Pico and cloud only |
 | Command delay (0–30 s) | **Configure** | cloud only |
 | PIN | **Reconfigure** (entry menu ⋮) | all |
 | IP address | **Reconfigure** | local only |
 | Cloud email and password | **Reconfigure** | cloud only |
 | Name | not changeable: remove the entry and add it again | all |
 
-Default polling intervals: local Pico 5 seconds, local Polaris 60 seconds, cloud 30 seconds. **Configure** reloads the entry to apply the change. **Reconfigure** tests the new values against the device and keeps the old ones if the test fails.
+Polling intervals: local Pico defaults to 5 seconds, cloud defaults to 30 seconds, and local Polaris is fixed at 90 seconds to avoid starving the CU's periodic cloud reporting and triggering recovery resets. **Configure** reloads the entry to apply the change. **Reconfigure** tests the new values against the device and keeps the old ones if the test fails.
 
 ## Limitations ⚠️
 - Pico and Polaris need local network access unless set up with the cloud connection, which depends on the Tecnosystemi backend
@@ -165,7 +165,7 @@ Ensure you have fully restarted Home Assistant after installing the integration.
 - If the PIN of an existing entry changed, update it with **Reconfigure** instead of re-adding the device.
 
 ### Polaris CU drops off the network
-The Polaris CU has a small network stack. If it goes offline often, or the official app stops seeing it while the integration runs, raise the polling interval with **Configure** (for example to 120 seconds).
+Local Polaris polling is fixed at 90 seconds. Avoid frequent forced refreshes or other local clients polling the same CU: local commands postpone cloud reporting for about 62 seconds and sustained polling can trigger the CU's recovery watchdog.
 If it keeps rebooting or answering errors, switch to the cloud connection (see [#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27)).
 
 ### Changes not reflected in Home Assistant
