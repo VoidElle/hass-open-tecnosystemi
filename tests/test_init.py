@@ -347,6 +347,7 @@ class TestSetupPolarisEntry:
         assert cloud_cls.call_args.kwargs["serial"] == "CU1"
         local_cls.assert_not_called()
         assert coord_cls.call_args.kwargs == {"scan_interval": 30, "command_delay": 3, "cloud": True}
+        mock_polaris_client.connect.assert_awaited_once()
 
     async def test_cloud_uses_entry_intervals(self, mock_hass, mock_polaris_client):
         from custom_components.open_pico import _setup_polaris_entry
@@ -414,13 +415,17 @@ class TestSetupPolarisEntry:
 
         cloud_cls.assert_not_called()
         assert local_cls.call_args.kwargs["ip"] == "192.168.1.50"
-        assert coord_cls.call_args.kwargs == {"scan_interval": 30}
+        assert local_cls.call_args.kwargs["timeout"] == 20.0
+        assert local_cls.call_args.kwargs["retry_attempts"] == 1
+        mock_polaris_client.connect.assert_not_awaited()
+        coordinator.async_refresh.assert_awaited_once()
+        assert coord_cls.call_args.kwargs == {}
 
     @pytest.mark.parametrize(
-        ("data_interval", "options", "expected"),
-        [(None, {}, 60), (30, {}, 30), (30, {"scan_interval": 120}, 120)],
+        ("data_interval", "options"),
+        [(None, {}), (30, {}), (30, {"scan_interval": 120})],
     )
-    async def test_local_scan_interval(self, mock_hass, mock_polaris_client, data_interval, options, expected):
+    async def test_local_scan_interval_ignores_saved_values(self, mock_hass, mock_polaris_client, data_interval, options):
         from custom_components.open_pico import _setup_polaris_entry
 
         entry = make_entry("polaris")
@@ -435,4 +440,4 @@ class TestSetupPolarisEntry:
         ):
             await _setup_polaris_entry(mock_hass, entry)
 
-        assert coord_cls.call_args.kwargs == {"scan_interval": expected}
+        assert coord_cls.call_args.kwargs == {}

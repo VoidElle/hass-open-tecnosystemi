@@ -319,6 +319,52 @@ class TestStepPicoScanConfirm:
 
 # ─── Polaris: manual ─────────────────────────────────────────────────────────
 
+class TestPolarisValidationGap:
+    @pytest.mark.parametrize("method", ["manual", "scan_confirm", "reconfigure"])
+    async def test_waits_after_close_before_setup_or_reload(self, method):
+        flow = _make_flow()
+        flow._selected_ip = "192.168.1.60"
+        flow._scan_pin = "5678"
+        entry = MagicMock(data={
+            "device_type": "polaris", "ip": "192.168.1.60",
+            "pin": "5678", "name": "CU",
+        })
+        flow._get_reconfigure_entry = MagicMock(return_value=entry)
+        flow.async_update_and_abort = MagicMock(return_value={"type": "abort"})
+        client = MagicMock(connect=AsyncMock(), close=AsyncMock())
+
+        async def check_gap(seconds):
+            assert seconds == 1.0
+            client.connect.assert_awaited_once()
+            client.close.assert_awaited_once()
+            flow.async_create_entry.assert_not_called()
+            flow.async_update_and_abort.assert_not_called()
+
+        with (
+            patch("open_polaris_local_api.PolarisLocalClient", return_value=client),
+            patch("custom_components.open_pico.config_flow.asyncio.sleep",
+                  AsyncMock(side_effect=check_gap)) as sleep,
+        ):
+            if method == "manual":
+                await flow.async_step_polaris_manual({
+                    "ip": "192.168.1.60", "pin": "5678", "name": "CU",
+                })
+            elif method == "scan_confirm":
+                await flow.async_step_polaris_scan_confirm({"name": "CU"})
+            else:
+                await flow.async_step_reconfigure({
+                    "ip": "192.168.1.60", "pin": "5678",
+                })
+
+        sleep.assert_awaited_once_with(1.0)
+        if method == "reconfigure":
+            flow.async_update_and_abort.assert_called_once()
+            flow.async_create_entry.assert_not_called()
+        else:
+            flow.async_create_entry.assert_called_once()
+            flow.async_update_and_abort.assert_not_called()
+
+
 class TestStepPolarisManual:
     async def test_shows_form_when_no_input(self):
         flow = _make_flow()
@@ -341,10 +387,14 @@ class TestStepPolarisManual:
                 "scan_interval": 30,
             })
 
+            assert MockClient.call_args.kwargs["timeout"] == 20.0
+            assert MockClient.call_args.kwargs["retry_attempts"] == 1
+
         flow.async_create_entry.assert_called_once()
         data = flow.async_create_entry.call_args[1]["data"]
         assert data["device_type"] == "polaris"
         assert data["ip"] == "192.168.1.60"
+        assert "scan_interval" not in data
 
     async def test_connect_failure_shows_error(self):
         flow = _make_flow()
@@ -424,7 +474,7 @@ class TestStepPolarisScanConfirm:
         flow.async_create_entry.assert_called_once()
         data = flow.async_create_entry.call_args[1]["data"]
         assert data["device_type"] == "polaris"
-        assert data["scan_interval"] == 30
+        assert "scan_interval" not in data
 
     async def test_shows_form_when_no_input(self):
         flow = _make_flow()
@@ -713,6 +763,19 @@ class TestOptionsFlow:
         flow.async_show_form = MagicMock(return_value={"type": "form"})
         await flow.async_step_init()
         assert "command_delay" not in flow.async_show_form.call_args.kwargs["data_schema"]({})
+
+    @pytest.mark.parametrize("user_input", [None, {"scan_interval": 30}])
+    async def test_local_polaris_has_no_configurable_options(self, entry, user_input):
+        entry.data = {"device_type": "polaris", "scan_interval": 60}
+        entry.options = {"scan_interval": 120}
+        flow = OpenPicoOptionsFlow()
+        flow.async_abort = MagicMock(return_value={"type": "abort"})
+        flow.async_show_form = MagicMock()
+        flow.async_create_entry = MagicMock()
+        await flow.async_step_init(user_input)
+        flow.async_abort.assert_called_once_with(reason="fixed_polaris_polling")
+        flow.async_show_form.assert_not_called()
+        flow.async_create_entry.assert_not_called()
 
 
 CLOUD_DATA = {

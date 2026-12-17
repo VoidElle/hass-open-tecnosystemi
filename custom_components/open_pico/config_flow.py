@@ -23,7 +23,10 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .const import CLOUD_COMMAND_DELAY, CLOUD_SCAN_INTERVAL, DOMAIN, POLARIS_SCAN_INTERVAL, entry_command_delay, entry_scan_interval
+from .const import (
+    CLOUD_COMMAND_DELAY, CLOUD_SCAN_INTERVAL, DOMAIN, POLARIS_MIN_TCP_GAP,
+    entry_command_delay, entry_scan_interval,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,9 +107,14 @@ async def _check_polaris_local(ip: str, pin: str) -> str | None:
     from open_polaris_local_api import PolarisApiError, PolarisLocalClient  # noqa: PLC0415
 
     try:
-        client = PolarisLocalClient(ip=ip, pin=pin, timeout=10)
-        await asyncio.wait_for(client.connect(), timeout=15)
+        client = PolarisLocalClient(ip=ip, pin=pin, timeout=20.0, retry_attempts=1)
+        # Allow both the status request and the legacy fallback, if needed.
+        await asyncio.wait_for(client.connect(), timeout=45)
         await client.close()
+        # Creating or reloading the entry starts a new coordinator immediately.
+        # Its TCP slot has no record of this validation connection, so give the
+        # CU the same recovery gap as between normal polling sessions.
+        await asyncio.sleep(POLARIS_MIN_TCP_GAP)
     except asyncio.TimeoutError:
         return "timeout"
     except PolarisApiError as err:
@@ -566,7 +574,6 @@ class OpenPicoConfigFlow(ConfigFlow, domain=DOMAIN):
             ip = user_input["ip"].strip()
             pin = user_input["pin"].strip()
             name = user_input["name"].strip()
-            scan_interval = int(user_input.get("scan_interval", POLARIS_SCAN_INTERVAL))
             name_slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
             await self.async_set_unique_id(f"polaris_{name_slug}")
@@ -585,7 +592,6 @@ class OpenPicoConfigFlow(ConfigFlow, domain=DOMAIN):
                         "ip": ip,
                         "pin": pin,
                         "name": name,
-                        "scan_interval": scan_interval,
                         "verbose": True,
                     },
                 )
@@ -601,9 +607,6 @@ class OpenPicoConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Required("name"): TextSelector(
                     TextSelectorConfig(type=TextSelectorType.TEXT)
-                ),
-                vol.Optional("scan_interval", default=POLARIS_SCAN_INTERVAL): NumberSelector(
-                    NumberSelectorConfig(min=10, max=300, step=5, mode=NumberSelectorMode.BOX)
                 ),
             }),
             errors=errors,
@@ -816,13 +819,12 @@ class OpenPicoConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_polaris_scan_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Confirm name and scan_interval for the selected Polaris."""
+        """Confirm name for the selected Polaris."""
         ip = self._selected_ip
         errors: dict[str, str] = {}
 
         if user_input is not None:
             name = user_input["name"].strip()
-            scan_interval = int(user_input.get("scan_interval", POLARIS_SCAN_INTERVAL))
             name_slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
             if error := await _check_polaris_local(ip, self._scan_pin):
@@ -839,7 +841,6 @@ class OpenPicoConfigFlow(ConfigFlow, domain=DOMAIN):
                         "ip": ip,
                         "pin": self._scan_pin,
                         "name": name,
-                        "scan_interval": scan_interval,
                         "verbose": True,
                     },
                 )
@@ -849,9 +850,6 @@ class OpenPicoConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({
                 vol.Required("name"): TextSelector(
                     TextSelectorConfig(type=TextSelectorType.TEXT)
-                ),
-                vol.Optional("scan_interval", default=POLARIS_SCAN_INTERVAL): NumberSelector(
-                    NumberSelectorConfig(min=10, max=300, step=5, mode=NumberSelectorMode.BOX)
                 ),
             }),
             description_placeholders={"ip": ip},
@@ -917,12 +915,18 @@ class OpenPicoOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        entry = self.config_entry
+        if (
+            entry.data.get("device_type") == "polaris"
+            and entry.data.get("connection", "local") != "cloud"
+        ):
+            return self.async_abort(reason="fixed_polaris_polling")
+
         if user_input is not None:
             return self.async_create_entry(
                 data={key: int(value) for key, value in user_input.items()}
             )
 
-        entry = self.config_entry
         schema: dict[Any, Any] = {
             vol.Required("scan_interval", default=entry_scan_interval(entry)): NumberSelector(
                 # min 5: local Pico default; 10-300 are the setup-form bounds

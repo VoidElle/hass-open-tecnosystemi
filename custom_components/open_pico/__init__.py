@@ -197,20 +197,17 @@ async def _setup_polaris_entry(hass: HomeAssistant, entry: ConfigEntry) -> Polar
         ip: str = entry.data["ip"]
         client = PolarisLocalClient(
             ip=ip, pin=pin, device_id=f"polaris_{name_slug}",
-            port=1235, timeout=15, retry_attempts=3, retry_delay=2.0, verbose=verbose,
+            port=1235, timeout=20.0, retry_attempts=1, verbose=verbose,
         )
 
-        try:
-            await asyncio.wait_for(client.connect(), timeout=30)
-        except Exception as err:
-            raise ConfigEntryNotReady(f"Cannot connect to Polaris {ip}: {err}") from err
-
-        coordinator = PolarisCoordinator(
-            hass, client, name, scan_interval=entry_scan_interval(entry),
-        )
+        # connect() itself polls the CU. Let the coordinator's initial refresh
+        # establish connectivity inside its paced TCP slot instead.
+        coordinator = PolarisCoordinator(hass, client, name)
 
     try:
-        async with asyncio.timeout(30):
+        # Local requests already have a per-command timeout. Do not cut a
+        # multi-command poll short while the CU is still preparing a reply.
+        async with asyncio.timeout(30 if entry.data.get("connection") == "cloud" else None):
             await coordinator.async_refresh()
     except Exception as err:
         await client.close()

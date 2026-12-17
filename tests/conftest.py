@@ -350,6 +350,8 @@ def mock_polaris_client():
     client = MagicMock()
     client.ip = "192.168.1.60"
     client.device_id = "polaris_test_device"
+    client.timeout = 15
+    client.get_zone_detail = AsyncMock(return_value={})
 
     device = make_polaris_device()
     zones = [make_polaris_zone(zone_id=1), make_polaris_zone(zone_id=2, name="Bedroom")]
