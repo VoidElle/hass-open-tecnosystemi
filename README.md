@@ -27,7 +27,7 @@ Open Tecnosystemi is a Home Assistant integration that enables management of Tec
 Both device families communicate **over your local network**. Both can also be set up through the Tecnosystemi cloud instead, for units Home Assistant cannot reach on the LAN.
 
 > [!NOTE]
-> **Polaris 5X:** the local connection works well for most users, but with frequent polling some units can still restart from time to time. The cause is under investigation in [#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27). Local polling is fixed at 90 seconds to reduce this risk. If restarts persist, use the cloud connection.
+> **Polaris 5X:** local polling is fixed at 90 seconds to leave time for firmware cloud work. December 2026 field testing on a five-zone CU running 5.0.17 supported this setting, but isolated firmware-side errors or reconnects remain possible. See [#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27) and the [polling and watchdog investigation](docs/polaris-tcp-polling-and-watchdog.md). If local instability persists, use the cloud connection.
 
 ## Installation 📦
 ### Via the Marketplace (Recommended) ⭐

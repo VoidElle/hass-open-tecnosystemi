@@ -2,7 +2,7 @@
 
 ## Scope and summary
 
-This note explains why the local coordinator deliberately polls slowly, even when individual JSON requests normally complete in a few tens of milliseconds. It is based on reverse engineering the Polaris 5XL STM32 application firmware **5.0.17** and on local/network captures from 13–14 December 2026. Firmware 5.0.15 and 5.0.16 were also examined for selected comparisons; the precise timing and control-flow findings below should not be assumed identical across all releases or hardware revisions.
+This note explains why the local coordinator deliberately polls slowly, even when individual JSON requests normally complete in a few tens of milliseconds. It is based on reverse engineering the Polaris 5XL STM32 application firmware **5.0.17** and on local/network captures and follow-up monitoring from 13–16 December 2026. Firmware 5.0.15 and 5.0.16 were also examined for selected comparisons; the precise timing and control-flow findings below should not be assumed identical across all releases or hardware revisions.
 
 The principal finding is an application-level interaction, not merely a slow TCP server: an ordinary local JSON command in mode 2 reloads a 60-count cloud-work deferral timer (approximately **62 seconds**). Repeated local traffic can prevent new cloud reports from being scheduled. A separate recovery counter can force Wi-Fi reinitialization after approximately **36 minutes** without the designated successful cloud report. Some ESP8266 driver paths can then block for longer than the STM32 independent watchdog allows. This is a strong, binary-supported explanation for the observed frequency-dependent network interruptions, but the complete sequence from missing cloud report to hardware watchdog expiry has not been observed in a single correlated trace.
 
@@ -306,6 +306,33 @@ The first recovery is a software-managed network recovery, sometimes informally 
 
 No UART trace captured the full proposed causal chain. No firmware modifications or deliberate watchdog disabling were needed for this analysis.
 
+### Follow-up stability testing (15–16 December 2026)
+
+The follow-up on the same five-zone 5XL (5.0.17) used the 90-second local polling configuration, 300 ms intra-session pacing, a one-second minimum gap between sessions and a 20-second local request timeout. The earlier approximately 36-minute recurring interruptions were not the pattern seen in the follow-up. The owner reported satisfactory operation by 17 December and considered the polling change ready for review. This is field validation on one CU, not a claim that the firmware is fault-free or a controlled population-wide comparison.
+
+The subsequent observations distinguish several kinds of residual network/application events:
+
+- Three isolated probable TCP-stack reinitializations on 15–16 December (05:44, 14:56 and 07:52 CET respectively) followed cloud exchanges by about 27–29 seconds. No outstanding local JSON request was identified at onset in the earlier analysis; diagnostic MQTT counters survived. The 16 December morning connection refusal recovered on the coordinator's delayed retry. The evidence is compatible with another firmware recovery or blocking path, not proof of an STM32 reboot or a recurrence of the 36-minute cloud starvation timer.
+- Short MQTT reconnects around 22:02 on 15 December and 09:32 on 16 December showed a different pattern, with a cloud exchange, TLS closure and a new connection. A normal cloud reconnect need not imply loss of local control.
+- On 16 December a temporary MQTT observation proxy decoded a successful `stato_sync` publication and PUBACK at 09:35, subsequent keepalives, and successful incoming `StartSt` methods. This directly confirms that cloud status publication and incoming cloud commands can continue during the longer-polling experiment. It does not prove that the STM32 processed every publish acknowledgment or that every report cleared the recovery counter. The direct and proxied phases are not interchangeable for rate/latency comparisons.
+- At 16:13:51 CET on 16 December a valid zone-3 detail read received a bare `{"res":4}` just after a decoded `StartSt` request, successful cloud response and PUBACK. CU status and the first two zone reads had succeeded; HA closed the session normally and the next poll at approximately 16:15:21 succeeded, with continued MQTT keepalives and no reported ONLINE reset. This is an example of a recoverable partial poll failure, not evidence of a watchdog reset. The owner also reported a brief diagnostic-entity availability issue during follow-up monitoring; that observation should not be equated with loss of climate control or used to claim that all diagnostic availability issues have been fixed by this branch.
+
+Static inspection after the collision identified an additional firmware limitation. Incoming local TCP payloads, incoming MQTT payloads and outgoing MQTT payload preparation all reference RAM at `0x20004144`. The local event dispatcher can defer a pending receive while another ESP operation is active; the MQTT publish continuation copies its response into that same storage. A later local dispatch can therefore potentially parse overwritten bytes. The common JSON dispatcher has an initial command/PIN validation branch at `0x0800D9A0` that emits a bare `res=4`, before appending the command echo. An unknown command or an internal zone-handler error normally follows the echo instead.
+
+```c
+/* Simplified ownership hazard, not a captured execution trace. */
+local_rx.payload = shared_payload;   /* 0x20004144 */
+mqtt_rx.payload = shared_payload;
+mqtt_tx.payload = shared_payload;
+/* MQTT publish continuation (0x08028358 -> 0x0800C62C): */
+memcpy(mqtt_tx.payload, json_response, strlen(json_response));
+/* A pending local descriptor can still reference shared_payload. */
+```
+
+The aliasing, copy and conditional dispatch skip are verified in the firmware; the precise overwrite ordering and bytes consumed by the parser in this incident are not. Missing JSON fields are not guaranteed to return `res=4` because the inspected validation path lacks visible null guards. Serializing HA requests cannot eliminate asynchronous cloud arrivals. Treat a malformed or mismatched response as a transient failure: preserve previous valid details, end the detail batch, and allow the next scheduled poll to recover instead of immediately reconnecting or interpreting a bare error as proof of an unsupported command.
+
+The follow-up supports retaining the 90-second default and bounded recovery policy. Exact aggregate poll counts, failure rates and total uninterrupted uptime for the final monitoring snapshots are not reported here; the public summary is limited to the documented capture observations and owner acceptance. Rare firmware-side events remain possible.
+
 ## 7. Implications for Home Assistant polling
 
 The important quantity is the **actual interval from the last local command of one batch to the first local command of the next**, including all clients and forced refreshes. If the poll start-to-start interval is P and the first-to-last-command span is B, the nominal unblocked cloud scheduling opportunity is approximately:
@@ -329,14 +356,16 @@ This is a scheduling budget, not a guarantee of completing a cloud report; timer
 
 The [Polaris coordinator](../custom_components/open_pico/polaris_coordinator.py) on this branch currently uses:
 
-- **90 s fixed local polling interval** (`_LOCAL_SCAN_INTERVAL`): above the recovered deferral time with a useful nominal margin. This is a calculated compromise; the documented sustained capture baseline was **120 s**, not a controlled 90-second validation. If instability persists, a longer interval is preferable.
+- **90 s fixed local polling interval** (`_LOCAL_SCAN_INTERVAL`): above the recovered deferral time with a useful nominal margin. The initial sustained capture baseline was **120 s**; the subsequent 90-second field trial was satisfactory to the owner, with the isolated events described above. This remains a compromise rather than a universal minimum.
 - **300 ms between status and zone reads** (`_POLL_COMMAND_DELAY`): allows normal parser/main-loop progress within one connection without extra TCP handshakes. It is an experimental short-timescale pacing measure, not a fix for cloud starvation.
 - **1 s minimum gap between exchanges** (`_MIN_TCP_GAP`) and a per-CU lock: avoid overlapping sessions and immediate reconnections. Use one session for the entire poll, skip errored zones and abort the detail batch at the first failure.
-- **Bounded recovery**: one transport attempt per exchange, cached zone details on a detail failure, reject explicitly mismatched zone IDs, and a 15-second delayed status retry only on a timeout after successful setup. The retry is a failure-recovery exception, not the normal polling cadence.
+- **20 s local request timeout**: accommodates occasional slow replies without repeatedly opening new connections. It is a host-side bound, not a guarantee of matching every firmware timeout or preventing a CU watchdog reset.
+- **Bounded recovery**: one transport attempt per exchange, cached zone details on a detail failure, reject explicitly mismatched zone IDs, and a 15-second delayed status retry only on a timeout after successful setup. The retry is a failure-recovery exception, not the normal polling cadence. A successful status update remains useful even if the detail batch aborts.
+- **Setup/reconfigure pacing**: after successful local configuration validation, wait one second before creating or updating the entry so a newly initialized coordinator cannot immediately reopen the recently closed connection.
 
 The lock does not coordinate the official app, other integrations or other hosts. User commands, post-write refreshes and occasional retries can shorten the actual cloud-work window. Avoid continuous forced refreshes and extra diagnostic polling; a 90-second periodic setting alone cannot enforce a 62-second quiet interval in the presence of other local traffic. The cloud backend polling interval is separate and is not governed by this local TCP timer.
 
-For troubleshooting, use the existing serialized session for occasional `read_stato_r` diagnostics where supported; record timestamps, reset reason, ONLINE, MQTTtx/rx and actual poll quiet gaps. MQTTtx counts attempts (increment before send), not necessarily successful cloud delivery. A repeated reset reason or ONLINE decrease alone cannot establish a fresh MCU reboot. Correlate with passive TCP/cloud captures and, ideally, UART/state-machine logs. A longer stable capture at 90 seconds and controlled comparison with the 120-second baseline are still needed.
+For troubleshooting, use the existing serialized session for occasional `read_stato_r` diagnostics where supported; record timestamps, reset reason, ONLINE, MQTTtx/rx and actual poll quiet gaps. MQTTtx counts attempts (increment before send), not necessarily successful cloud delivery. A repeated reset reason or ONLINE decrease alone cannot establish a fresh MCU reboot. Correlate with passive TCP/cloud captures and, ideally, UART/state-machine logs. Continue monitoring the 90-second baseline for rare failures and compare independently recorded intervals if investigating regressions. Use the cloud connection if local instability persists; do not assume faster local polling or repeated retries will help.
 
 ## References and reproducibility
 

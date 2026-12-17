@@ -18,7 +18,7 @@ Tecnosystemi Polaris 5X HVAC zone controllers (CU), controlled over your local n
 | PIN | — | Device PIN |
 | Name | — | Friendly name |
 
-Local polling is fixed at **90 seconds**. Firmware 5.0.17 postpones cloud-report scheduling for approximately 62 seconds after local commands; sustained faster polling can trigger the CU's recovery watchdog. Avoid frequent forced refreshes or additional local pollers.
+Local polling is fixed at **90 seconds**. Firmware 5.0.17 postpones cloud-report scheduling for approximately 62 seconds after local commands; sustained faster polling can trigger network recovery and potentially watchdog resets. Follow-up field testing on a five-zone 5XL in December 2026 supported retaining this interval, although isolated firmware-side failures remain possible. Avoid frequent forced refreshes or additional local pollers. See [TCP polling and watchdog findings](polaris-tcp-polling-and-watchdog.md) for the evidence and limitations.
 
 ### Scan
 1. Enter your subnet (e.g. `192.168.1.0/24`) and the PIN.
@@ -85,7 +85,7 @@ Zone targets use the official app's 10–35 °C range. Home Assistant allows
 Turning a zone off does not affect the other zones or the CU.
 `auto` means the zone is active; the machine mode is set on the main climate entity.
 
-The damper data is read from the CU a few zones at a time after setup, so the swing mode can appear a minute or two after the zone entity. Zones that report an error are skipped until the error clears.
+The integration reads damper details for every healthy zone in one serialized local TCP session per poll, with 300 ms between reads. Zones that report an error are skipped until the error clears. If a detail read fails, the remaining detail requests are skipped and previously cached values are retained; missing details can become available on a later successful poll.
 
 ---
 
@@ -107,8 +107,9 @@ does not change the damper or its configuration. Icons distinguish closed,
 partially open, fully open, and unknown readings.
 
 The sensor uses the existing zone data and does not add polling requests. Local
-zone details arrive incrementally and are refreshed in rotation, so readings may
-be delayed. Missing or unsupported positions are shown as unknown, not closed.
+zone details are refreshed on each successful detail read. If a detail batch is
+interrupted, cached readings can be stale until a later poll. Missing or
+unsupported positions are shown as unknown, not closed.
 MiniDiscovery2X uses `EV` only when `EV_set` identifies it as a damper; the cloud
 does not provide this identification, so those cloud zones remain unknown.
 
@@ -129,6 +130,8 @@ does not provide this identification, so those cloud zones remain unknown.
 All entities of a CU are grouped under one device: manufacturer Tecnosystemi, model Polaris 5X, firmware from the CU.
 
 ## Connection Problems
-- If the CU stops answering, its entities become unavailable until the next successful poll.
+- Local requests use a 20-second timeout, one attempt per request, and a one-second minimum gap between serialized exchanges. After an established coordinator's status timeout, it retries once after 15 seconds; other status errors are not immediately retried.
+- If a CU status update fails after applicable recovery, its coordinator entities become unavailable until a successful update. An isolated zone-detail failure after valid CU status does not by itself fail the whole update; existing details are retained until refreshed. Separate diagnostic entities, where present, may have independent availability behavior.
+- Rare failures can still occur even with slow polling, including during cloud activity. Avoid repeated forced updates; if local instability persists, consider the cloud connection.
 - If the CU cannot be reached when Home Assistant starts, the entry is retried automatically.
 - Cloud: wrong email, password or PIN stops the entry with an error. To fix it, delete the entry and add the device again (re-adding it without deleting aborts with "already configured").
