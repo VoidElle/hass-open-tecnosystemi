@@ -727,20 +727,34 @@ class TestPolarisDiagnostics:
             assert coord.data.diagnostics == {"ONLINE": value}
         assert mock_polaris_client.get_diagnostics.await_count == 3
 
-    async def test_optional_failure_does_not_fail_hvac(self, detail_coordinator, mock_polaris_client):
+    @pytest.mark.parametrize("failure", ["api", "timeout", "oserror", "empty"])
+    async def test_optional_failure_does_not_fail_hvac(
+        self, detail_coordinator, mock_polaris_client, failure,
+    ):
         from open_polaris_local_api import PolarisApiError
 
         coord = detail_coordinator
-        coord.data.diagnostics = {"ONLINE": "206"}
-        mock_polaris_client.get_diagnostics.side_effect = PolarisApiError("read_stato_r error: res=4")
-        coord.data = await coord._async_update_data()
-        assert coord.data.zones
-        assert coord.data.diagnostics == {}
-        # Even an unsupported response does not suppress the next poll.
+        previous = {"ONLINE": "206", "w_rssi": -57}
+        coord.data.diagnostics = previous
+        failed_sample = {
+            "api": PolarisApiError("read_stato_r error: res=4"),
+            "timeout": TimeoutError("no response"),
+            "oserror": OSError("connection closed"),
+            "empty": {},
+        }[failure]
+        mock_polaris_client.get_diagnostics.side_effect = [
+            failed_sample, failed_sample, {"ONLINE": "207"},
+        ]
+        for _ in range(2):
+            coord.data = await coord._async_update_data()
+            assert coord.data.zones
+            assert coord.data.diagnostics == previous
+            assert coord.data.diagnostics is not previous
+        # The next successful sample replaces rather than merges cached fields.
         result = await coord._async_update_data()
         assert result.zones
-        assert result.diagnostics == {}
-        assert mock_polaris_client.get_diagnostics.await_count == 2
+        assert result.diagnostics == {"ONLINE": "207"}
+        assert mock_polaris_client.get_diagnostics.await_count == 3
 
     async def test_timeout_retries_on_next_poll(self, detail_coordinator, mock_polaris_client):
         coord = detail_coordinator
@@ -756,10 +770,42 @@ class TestPolarisDiagnostics:
         assert mock_polaris_client.get_diagnostics.await_count == 2
         assert mock_polaris_client.get_zone_detail.await_count == 4
 
-    async def test_zone_failure_skips_diagnostics(self, detail_coordinator, mock_polaris_client):
-        detail_coordinator.data.diagnostics = {"ONLINE": "206"}
+    @pytest.mark.parametrize("failure", ["api", "timeout"])
+    async def test_zone_failure_skips_diagnostics(
+        self, detail_coordinator, mock_polaris_client, failure,
+    ):
+        from open_polaris_local_api import PolarisApiError
+
+        coord = detail_coordinator
+        previous = {"ONLINE": "206", "w_rssi": -57}
+        coord.data.diagnostics = previous
+        mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1, 2, 3))
+        error = (
+            PolarisApiError("stato_zona error: res=4")
+            if failure == "api" else TimeoutError("no response")
+        )
+        mock_polaris_client.get_zone_detail.side_effect = [dict(MINI_DETAIL), error]
+        coord.data = await coord._async_update_data()
+        assert len(coord.data.zones) == 3
+        assert coord.data.diagnostics == previous
+        assert coord.data.diagnostics is not previous
+        assert [c.args[0] for c in mock_polaris_client.get_zone_detail.await_args_list] == [1, 2]
+        mock_polaris_client.get_diagnostics.assert_not_called()
+
+        # Resume normal polling on the next cycle, without a diagnostic retry.
+        mock_polaris_client.get_zone_detail.side_effect = None
+        mock_polaris_client.get_diagnostics.return_value = {"ONLINE": "207"}
+        result = await coord._async_update_data()
+        assert result.diagnostics == {"ONLINE": "207"}
+        mock_polaris_client.get_diagnostics.assert_awaited_once()
+
+    async def test_initial_zone_failure_has_no_diagnostic_sample(
+        self, detail_coordinator, mock_polaris_client,
+    ):
+        detail_coordinator.data = None
         mock_polaris_client.get_zone_detail.side_effect = TimeoutError("no response")
         result = await detail_coordinator._async_update_data()
+        assert result.zones
         assert result.diagnostics == {}
         mock_polaris_client.get_diagnostics.assert_not_called()
 

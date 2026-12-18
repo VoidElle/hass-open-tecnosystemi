@@ -237,6 +237,10 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
 
             if diagnostics:
                 self._update_firmware_version(diagnostics)
+            elif not self._cloud and self.data is not None:
+                # A skipped or failed optional read must not invalidate the
+                # last successful sample, just like cached zone details.
+                diagnostics = dict(self.data.diagnostics)
 
             # Merge cached serranda/fancoil data into zone objects.
             # The library's update_zone() checks zone.serranda != -1 and
