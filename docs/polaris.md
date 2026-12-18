@@ -134,6 +134,10 @@ final request and are skipped if a preceding request fails.
 | Last reset reason | `reset` | No |
 | IR present (binary sensor) | `ir_present` | No |
 
+The IP address is normalized to standard dotted-decimal notation when the
+firmware sends zero-padded octets (e.g. `192.168.213.033` becomes
+`192.168.213.33`).
+
 ---
 
 ### Binary Sensors

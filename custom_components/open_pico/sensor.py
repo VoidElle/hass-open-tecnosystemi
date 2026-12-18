@@ -710,12 +710,20 @@ def _nonnegative_int(value: object) -> int | None:
 
 
 def _ip_address(value: object) -> str | None:
-    if isinstance(value, str):
-        try:
-            return str(IPv4Address(value))
-        except ValueError:
-            pass
-    return None
+    """Normalize the CU's possibly zero-padded decimal IPv4 address."""
+    if not isinstance(value, str):
+        return None
+    octets = value.split(".")
+    if len(octets) != 4 or any(
+        not (1 <= len(octet) <= 3 and octet.isascii() and octet.isdecimal())
+        for octet in octets
+    ):
+        return None
+    try:
+        # The CU may send 033 for decimal 33; never interpret it as octal.
+        return str(IPv4Address(".".join(str(int(octet, 10)) for octet in octets)))
+    except ValueError:
+        return None
 
 
 def _diagnostic_text(value: object) -> str | None:
