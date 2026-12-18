@@ -334,19 +334,20 @@ class TestSetupPolarisEntry:
     async def test_cloud_builds_cloud_client(self, mock_hass, mock_polaris_client):
         from custom_components.open_pico import _setup_polaris_entry
 
+        entry = make_polaris_cloud_entry()
         coordinator = MagicMock(last_update_success=True, async_refresh=AsyncMock())
         with (
             patch("custom_components.open_pico.PolarisCloudClient", return_value=mock_polaris_client) as cloud_cls,
             patch("custom_components.open_pico.PolarisLocalClient") as local_cls,
             patch("custom_components.open_pico.PolarisCoordinator", return_value=coordinator) as coord_cls,
         ):
-            result = await _setup_polaris_entry(mock_hass, make_polaris_cloud_entry())
+            result = await _setup_polaris_entry(mock_hass, entry)
 
         assert result is coordinator
         assert cloud_cls.call_args.kwargs["android_id"] == "0123456789abcdef"
         assert cloud_cls.call_args.kwargs["serial"] == "CU1"
         local_cls.assert_not_called()
-        assert coord_cls.call_args.kwargs == {"scan_interval": 30, "command_delay": 3, "cloud": True}
+        assert coord_cls.call_args.kwargs == {"scan_interval": 30, "command_delay": 3, "cloud": True, "config_entry": entry}
         mock_polaris_client.connect.assert_awaited_once()
 
     async def test_cloud_uses_entry_intervals(self, mock_hass, mock_polaris_client):
@@ -361,7 +362,7 @@ class TestSetupPolarisEntry:
         ):
             await _setup_polaris_entry(mock_hass, entry)
 
-        assert coord_cls.call_args.kwargs == {"scan_interval": 60, "command_delay": 6, "cloud": True}
+        assert coord_cls.call_args.kwargs == {"scan_interval": 60, "command_delay": 6, "cloud": True, "config_entry": entry}
 
     async def test_cloud_auth_error_raises_config_entry_error(self, mock_hass, mock_polaris_client):
         from homeassistant.exceptions import ConfigEntryError
@@ -405,13 +406,14 @@ class TestSetupPolarisEntry:
     async def test_entry_without_connection_key_uses_local_client(self, mock_hass, mock_polaris_client):
         from custom_components.open_pico import _setup_polaris_entry
 
+        entry = make_entry("polaris")
         coordinator = MagicMock(last_update_success=True, async_refresh=AsyncMock())
         with (
             patch("custom_components.open_pico.PolarisLocalClient", return_value=mock_polaris_client) as local_cls,
             patch("custom_components.open_pico.PolarisCloudClient") as cloud_cls,
             patch("custom_components.open_pico.PolarisCoordinator", return_value=coordinator) as coord_cls,
         ):
-            await _setup_polaris_entry(mock_hass, make_entry("polaris"))
+            await _setup_polaris_entry(mock_hass, entry)
 
         cloud_cls.assert_not_called()
         assert local_cls.call_args.kwargs["ip"] == "192.168.1.50"
@@ -419,7 +421,7 @@ class TestSetupPolarisEntry:
         assert local_cls.call_args.kwargs["retry_attempts"] == 1
         mock_polaris_client.connect.assert_not_awaited()
         coordinator.async_refresh.assert_awaited_once()
-        assert coord_cls.call_args.kwargs == {}
+        assert coord_cls.call_args.kwargs == {"config_entry": entry}
 
     @pytest.mark.parametrize(
         ("data_interval", "options"),
@@ -440,4 +442,4 @@ class TestSetupPolarisEntry:
         ):
             await _setup_polaris_entry(mock_hass, entry)
 
-        assert coord_cls.call_args.kwargs == {}
+        assert coord_cls.call_args.kwargs == {"config_entry": entry}

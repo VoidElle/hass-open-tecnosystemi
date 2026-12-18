@@ -4,13 +4,15 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 import logging
 import time
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from open_polaris_local_api import PolarisLocalClient, PolarisApiError, PolarisDevice, PolarisZone
@@ -46,13 +48,21 @@ _MIN_TCP_GAP = POLARIS_MIN_TCP_GAP
 # things worse (issue #27).
 _NO_ANSWER_RETRY_DELAY = 15
 
-
 @dataclass
 class PolarisData:
     """Container for Polaris coordinator data."""
 
     device: PolarisDevice
     zones: list[PolarisZone]
+    diagnostics: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def firmware_version(self) -> str | None:
+        """Prefer the diagnostic firmware version to the status response."""
+        version = self.diagnostics.get("vfw")
+        if isinstance(version, str) and version.strip():
+            return version.strip()
+        return self.device.fw_ver or None
 
 
 class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
@@ -66,6 +76,8 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
         scan_interval: int = CLOUD_SCAN_INTERVAL,
         command_delay: float = _CMD_SETTLE_DELAY,
         cloud: bool = False,
+        *,
+        config_entry: ConfigEntry | None = None,
     ) -> None:
         """Initialize.
 
@@ -91,6 +103,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             hass,
             _LOGGER,
             name=f"{DOMAIN} Polaris ({device_name})",
+            config_entry=config_entry,
             update_method=self._async_update_data,
             update_interval=timedelta(seconds=scan_interval if cloud else _LOCAL_SCAN_INTERVAL),
         )
@@ -104,12 +117,37 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
             return self.client.serial
         return self.client.ip.replace(".", "_")
 
+    async def _async_fetch_diagnostics(self) -> dict[str, Any]:
+        """Read optional diagnostics as the final paced request of a poll."""
+        try:
+            if _POLL_COMMAND_DELAY > 0:
+                await asyncio.sleep(_POLL_COMMAND_DELAY)
+            # Use the same bounded, single-attempt client as the zone reads.
+            # Do not impose a shorter timeout while the CU prepares its reply.
+            return await self.client.get_diagnostics()
+        except (PolarisApiError, TimeoutError, OSError) as err:
+            _LOGGER.debug("[%s] Diagnostics unavailable: %s", self.device_name, err)
+            return {}
+
+    def _update_firmware_version(self, diagnostics: dict[str, Any]) -> None:
+        """Update the existing HA device when a diagnostic poll reports firmware."""
+        version = diagnostics.get("vfw")
+        if not isinstance(version, str) or not version.strip() or self.config_entry is None:
+            return
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_device_by_identifier(
+            (DOMAIN, f"polaris_{self.serial}"),
+            self.config_entry.entry_id,
+        )
+        if device is not None and device.sw_version != version.strip():
+            registry.async_update_device(device.id, sw_version=version.strip())
+
     # ─── Zone detail fetching ────────────────────────────────────────
 
     async def _async_fetch_zone_details(
         self, zones: list[PolarisZone],
-    ) -> None:
-        """Fetch healthy zones, preserving cached data and stopping on failure."""
+    ) -> bool:
+        """Fetch healthy zones; return False when the session must stop."""
         for zone in zones:
             if zone.num_error:
                 continue
@@ -140,7 +178,8 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
                 )
                 # A transport failure may have closed the session socket.
                 # Continuing could reconnect without the TCP slot's minimum gap.
-                break
+                return False
+        return True
 
     # ─── Main update ─────────────────────────────────────────────────
 
@@ -165,6 +204,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
 
     async def _async_poll(self) -> PolarisData:
         """Fetch device + zone data via local TCP."""
+        diagnostics: dict[str, Any] = {}
         try:
             # One TCP connection for stato_r and the zone requests of a poll: a new
             # connection opened right after the previous one closed times out and can
@@ -190,8 +230,17 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
                         }
                         for z in zones
                     }
-                else:
-                    await self._async_fetch_zone_details(zones)
+                elif await self._async_fetch_zone_details(zones):
+                    # Only continue on a healthy session: a failed zone read
+                    # may have closed its socket.
+                    diagnostics = await self._async_fetch_diagnostics()
+
+            if diagnostics:
+                self._update_firmware_version(diagnostics)
+            elif not self._cloud and self.data is not None:
+                # A skipped or failed optional read must not invalidate the
+                # last successful sample, just like cached zone details.
+                diagnostics = dict(self.data.diagnostics)
 
             # Merge cached serranda/fancoil data into zone objects.
             # The library's update_zone() checks zone.serranda != -1 and
@@ -248,7 +297,7 @@ class PolarisCoordinator(DataUpdateCoordinator[PolarisData]):
                         z.ev, z.is_crono_mode, z.num_error,
                     )
 
-            return PolarisData(device=device, zones=zones)
+            return PolarisData(device=device, zones=zones, diagnostics=diagnostics)
 
         except Exception as err:
             if isinstance(err, PolarisApiError):

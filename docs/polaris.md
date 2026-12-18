@@ -117,6 +117,29 @@ does not provide this identification, so those cloud zones remain unknown.
 
 ---
 
+### CU diagnostics (local only)
+
+The coordinator reads `read_stato_r` on every local poll, including initial
+setup and command-triggered refreshes, using the same serialized TCP session
+and inter-command pacing as the CU status and zone reads. Diagnostics are the
+final request and are skipped if a preceding request fails.
+
+| Diagnostic entity | Field | Enabled by default |
+|---|---|---|
+| Wi-Fi signal strength (dBm) | `w_rssi` | Yes |
+| Wi-Fi connection duration (minutes) | `ONLINE` | Yes |
+| IP address | `ip` | Yes |
+| MQTT Tx (count) | `MQTTtx` | No |
+| MQTT Rx (count) | `MQTTrx` | No |
+| Last reset reason | `reset` | No |
+| IR present (binary sensor) | `ir_present` | No |
+
+The IP address is normalized to standard dotted-decimal notation when the
+firmware sends zero-padded octets (e.g. `192.168.213.033` becomes
+`192.168.213.33`).
+
+---
+
 ### Binary Sensors
 
 | Entity | Description |

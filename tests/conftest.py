@@ -361,6 +361,7 @@ def mock_polaris_client():
     client.connect = AsyncMock()
     client.close = AsyncMock()
     client.async_update = AsyncMock(return_value=(device, zones))
+    client.get_diagnostics = AsyncMock(return_value={})
     client.turn_on = AsyncMock()
     client.turn_off = AsyncMock()
     client.set_cooling_mode = AsyncMock()

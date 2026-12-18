@@ -3,10 +3,14 @@
 Supports both Pico device sensors and Polaris zone sensors.
 """
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from ipaddress import IPv4Address
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.components.sensor import (
     SensorEntity,
+    SensorEntityDescription,
     SensorDeviceClass,
     SensorStateClass,
 )
@@ -14,6 +18,8 @@ from datetime import datetime, timedelta
 
 from homeassistant.const import (
     EntityCategory,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    UnitOfTime,
     UnitOfInformation,
     UnitOfRatio,
     UnitOfTemperature,
@@ -25,7 +31,7 @@ from homeassistant.util import dt as dt_util
 from open_pico_local_api import ParameterArraysModel
 
 from .const import DOMAIN, POLARIS_COOLING_MODES
-from .base import BaseEntity
+from .base import BaseEntity, PolarisDiagnosticEntity, diagnostic_int
 from .coordinator import MainCoordinator
 from .polaris_coordinator import PolarisCoordinator
 
@@ -69,6 +75,11 @@ async def async_setup_entry(
     elif device_type == "polaris":
         zones = coordinator.data.zones if coordinator.data else []
         entities = [PolarisOperatingModeSensor(coordinator)]
+        if entry.data.get("connection", "local") == "local":
+            entities.extend(
+                PolarisDiagnosticSensor(coordinator, description)
+                for description in POLARIS_DIAGNOSTIC_SENSORS
+            )
         for zone in zones:
             entities.append(PolarisZoneTemperatureSensor(coordinator, zone.zone_id))
             entities.append(PolarisZoneHumiditySensor(coordinator, zone.zone_id))
@@ -673,7 +684,7 @@ class PolarisOperatingModeSensor(CoordinatorEntity, SensorEntity):
             "operating_mode_id": dev.operating_mode,
             "is_cooling": dev.is_cooling,
             "is_off": dev.is_off,
-            "firmware": dev.fw_ver,
+            "firmware": self.coordinator.data.firmware_version,
             "serial": dev.serial,
         }
 
@@ -685,9 +696,121 @@ class PolarisOperatingModeSensor(CoordinatorEntity, SensorEntity):
             "name": dev.name if dev else f"Polaris {self._coordinator.serial}",
             "manufacturer": "Tecnosystemi",
             "model": "Polaris 5X",
-            "sw_version": dev.fw_ver if dev else None,
+            "sw_version": self.coordinator.data.firmware_version if dev else None,
         }
 
     @callback
     def _handle_coordinator_update(self) -> None:
         self.async_write_ha_state()
+
+
+def _nonnegative_int(value: object) -> int | None:
+    result = diagnostic_int(value)
+    return result if result is not None and result >= 0 else None
+
+
+def _ip_address(value: object) -> str | None:
+    """Normalize the CU's possibly zero-padded decimal IPv4 address."""
+    if not isinstance(value, str):
+        return None
+    octets = value.split(".")
+    if len(octets) != 4 or any(
+        not (1 <= len(octet) <= 3 and octet.isascii() and octet.isdecimal())
+        for octet in octets
+    ):
+        return None
+    try:
+        # The CU may send 033 for decimal 33; never interpret it as octal.
+        return str(IPv4Address(".".join(str(int(octet, 10)) for octet in octets)))
+    except ValueError:
+        return None
+
+
+def _diagnostic_text(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PolarisDiagnosticSensorDescription(SensorEntityDescription):
+    """Describe a field in the read_stato_r response."""
+
+    field: str
+    value_fn: Callable[[object], int | str | None]
+
+
+POLARIS_DIAGNOSTIC_SENSORS = (
+    PolarisDiagnosticSensorDescription(
+        key="wifi_signal_strength",
+        translation_key="polaris_wifi_signal_strength",
+        field="w_rssi",
+        value_fn=diagnostic_int,
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    PolarisDiagnosticSensorDescription(
+        key="wifi_connection_duration",
+        translation_key="polaris_wifi_connection_duration",
+        field="ONLINE",
+        value_fn=_nonnegative_int,
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        icon="mdi:timer-outline",
+    ),
+    PolarisDiagnosticSensorDescription(
+        key="ip_address",
+        translation_key="polaris_ip_address",
+        field="ip",
+        value_fn=_ip_address,
+        icon="mdi:ip-network",
+    ),
+    PolarisDiagnosticSensorDescription(
+        key="mqtt_tx",
+        translation_key="polaris_mqtt_tx",
+        field="MQTTtx",
+        value_fn=_nonnegative_int,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="count",
+        suggested_display_precision=0,
+        entity_registry_enabled_default=False,
+        icon="mdi:upload-network",
+    ),
+    PolarisDiagnosticSensorDescription(
+        key="mqtt_rx",
+        translation_key="polaris_mqtt_rx",
+        field="MQTTrx",
+        value_fn=_nonnegative_int,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="count",
+        suggested_display_precision=0,
+        entity_registry_enabled_default=False,
+        icon="mdi:download-network",
+    ),
+    PolarisDiagnosticSensorDescription(
+        key="last_reset_reason",
+        translation_key="polaris_last_reset_reason",
+        field="reset",
+        value_fn=_diagnostic_text,
+        entity_registry_enabled_default=False,
+        icon="mdi:restart",
+    ),
+)
+
+
+class PolarisDiagnosticSensor(PolarisDiagnosticEntity, SensorEntity):
+    """A read-only diagnostic sensor for a local Polaris CU."""
+
+    entity_description: PolarisDiagnosticSensorDescription
+
+    def __init__(
+        self, coordinator: PolarisCoordinator, description: PolarisDiagnosticSensorDescription
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"polaris_{coordinator.serial}_{description.key}"
+
+    @property
+    def native_value(self) -> int | str | None:
+        return self.entity_description.value_fn(
+            self.diagnostic_value(self.entity_description.field)
+        )

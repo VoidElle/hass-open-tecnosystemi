@@ -527,7 +527,7 @@ async def test_setup_creates_damper_for_each_zone(
     await async_setup_entry(mock_hass, polaris_config_entry, add_entities)
     entities = add_entities.call_args.args[0]
     dampers = [entity for entity in entities if isinstance(entity, PolarisZoneDamperSensor)]
-    assert len(entities) == 7
+    assert len(entities) == 13
     assert [sensor._zone_id for sensor in dampers] == [1, 2]
 
 
