@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, PICO_ERROR_MESSAGES
-from .base import BaseEntity
+from .base import BaseEntity, PolarisDiagnosticEntity, diagnostic_int
 from .coordinator import MainCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -47,6 +47,8 @@ async def async_setup_entry(
     elif device_type == "polaris":
         zones = coordinator.data.zones if coordinator.data else []
         entities = [PolarisDeviceErrorBinarySensor(coordinator)]
+        if entry.data.get("connection", "local") == "local":
+            entities.append(PolarisIRPresentBinarySensor(coordinator))
         for zone in zones:
             entities.append(PolarisZoneErrorBinarySensor(coordinator, zone.zone_id))
         async_add_entities(entities)
@@ -255,3 +257,20 @@ class PolarisZoneErrorBinarySensor(CoordinatorEntity, BinarySensorEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         self.async_write_ha_state()
+
+
+class PolarisIRPresentBinarySensor(PolarisDiagnosticEntity, BinarySensorEntity):
+    """Whether the CU reports the IR interface as present."""
+
+    _attr_translation_key = "polaris_ir_present"
+    _attr_entity_registry_enabled_default = False
+    _attr_icon = "mdi:remote"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"polaris_{coordinator.serial}_ir_present"
+
+    @property
+    def is_on(self) -> bool | None:
+        value = diagnostic_int(self.diagnostic_value("ir_present"))
+        return bool(value) if value in (0, 1) else None

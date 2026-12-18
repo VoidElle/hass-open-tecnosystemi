@@ -405,8 +405,12 @@ def _zones(*ids, **kwargs):
 class TestPolarisZoneDetails:
     async def test_first_refresh_fetches_details(self, detail_coordinator, mock_polaris_client):
         detail_coordinator.data = None
-        await detail_coordinator._async_update_data()
+        mock_polaris_client.get_diagnostics.return_value = {"ONLINE": "206", "vfw": "5.0.17"}
+        result = await detail_coordinator._async_update_data()
         assert [c.args[0] for c in mock_polaris_client.get_zone_detail.await_args_list] == [1, 2]
+        mock_polaris_client.get_diagnostics.assert_awaited_once()
+        assert result.diagnostics == {"ONLINE": "206", "vfw": "5.0.17"}
+        assert result.firmware_version == "5.0.17"
 
     async def test_fetches_all_zones_each_poll(self, detail_coordinator, mock_polaris_client):
         mock_polaris_client.async_update.return_value = (make_polaris_device(), _zones(1, 2, 3))
@@ -468,10 +472,17 @@ class TestPolarisZoneDetails:
             return {"res": 1, "shu": 1}
 
         mock_polaris_client.async_update.side_effect = update
+        async def diagnostics():
+            assert detail_coordinator._tcp_lock.locked()
+            calls.append("read_stato_r")
+            return {"w_rssi": -57}
+
         mock_polaris_client.get_zone_detail.side_effect = zone
-        await detail_coordinator._async_update_data()
-        assert calls == ["open", "stato_r", "stato_zona", "close"]
-        mod.asyncio.sleep.assert_awaited_once_with(mod._POLL_COMMAND_DELAY)
+        mock_polaris_client.get_diagnostics.side_effect = diagnostics
+        result = await detail_coordinator._async_update_data()
+        assert result.diagnostics == {"w_rssi": -57}
+        assert calls == ["open", "stato_r", "stato_zona", "read_stato_r", "close"]
+        assert [c.args[0] for c in mod.asyncio.sleep.await_args_list] == [mod._POLL_COMMAND_DELAY] * 2
 
     @pytest.mark.parametrize("delay", [0.0, 0.3])
     async def test_paced_poll_keeps_one_session_and_lock(
@@ -508,9 +519,10 @@ class TestPolarisZoneDetails:
 
         expected = ["open", "status", 1, 3, "close"]
         if delay:
-            expected = ["open", "status", "pause", 1, "pause", 3, "close"]
+            expected = ["open", "status", "pause", 1, "pause", 3, "pause", "close"]
         assert events == expected
-        assert sleep.await_count == (2 if delay else 0)
+        assert sleep.await_count == (3 if delay else 0)
+        mock_polaris_client.get_diagnostics.assert_awaited_once()
         mock_polaris_client.session.assert_called_once()
         assert not coord._tcp_lock.locked()
 
@@ -702,3 +714,102 @@ class TestPolarisCloudCoordinator:
         await detail_coordinator.async_set_zone_serranda(1, 2)
         mod.asyncio.sleep.assert_awaited_once_with(2)
         detail_coordinator.async_request_refresh.assert_awaited_once()
+
+
+class TestPolarisDiagnostics:
+    async def test_fetches_diagnostics_on_every_poll(self, detail_coordinator, mock_polaris_client):
+        coord = detail_coordinator
+        mock_polaris_client.get_diagnostics.side_effect = [
+            {"ONLINE": "206"}, {"ONLINE": "207"}, {"ONLINE": "208"},
+        ]
+        for value in ("206", "207", "208"):
+            coord.data = await coord._async_update_data()
+            assert coord.data.diagnostics == {"ONLINE": value}
+        assert mock_polaris_client.get_diagnostics.await_count == 3
+
+    async def test_optional_failure_does_not_fail_hvac(self, detail_coordinator, mock_polaris_client):
+        from open_polaris_local_api import PolarisApiError
+
+        coord = detail_coordinator
+        coord.data.diagnostics = {"ONLINE": "206"}
+        mock_polaris_client.get_diagnostics.side_effect = PolarisApiError("read_stato_r error: res=4")
+        coord.data = await coord._async_update_data()
+        assert coord.data.zones
+        assert coord.data.diagnostics == {}
+        # Even an unsupported response does not suppress the next poll.
+        result = await coord._async_update_data()
+        assert result.zones
+        assert result.diagnostics == {}
+        assert mock_polaris_client.get_diagnostics.await_count == 2
+
+    async def test_timeout_retries_on_next_poll(self, detail_coordinator, mock_polaris_client):
+        coord = detail_coordinator
+        coord.data = None
+        mock_polaris_client.get_diagnostics.side_effect = [
+            TimeoutError("no response"), {"ONLINE": "207"},
+        ]
+        coord.data = await coord._async_update_data()
+        assert coord.data.zones
+        assert coord.data.diagnostics == {}
+        result = await coord._async_update_data()
+        assert result.diagnostics == {"ONLINE": "207"}
+        assert mock_polaris_client.get_diagnostics.await_count == 2
+        assert mock_polaris_client.get_zone_detail.await_count == 4
+
+    async def test_zone_failure_skips_diagnostics(self, detail_coordinator, mock_polaris_client):
+        detail_coordinator.data.diagnostics = {"ONLINE": "206"}
+        mock_polaris_client.get_zone_detail.side_effect = TimeoutError("no response")
+        result = await detail_coordinator._async_update_data()
+        assert result.diagnostics == {}
+        mock_polaris_client.get_diagnostics.assert_not_called()
+
+    async def test_cloud_skips_diagnostics(self, cloud_coordinator, mock_polaris_client):
+        result = await cloud_coordinator._async_update_data()
+        assert result.diagnostics == {}
+        mock_polaris_client.get_diagnostics.assert_not_called()
+
+    async def test_firmware_updates_existing_device(self, detail_coordinator, mock_polaris_client, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        detail_coordinator.config_entry = MagicMock(entry_id="polaris-entry")
+        registry = MagicMock()
+        registered_device = registry.async_get_device_by_identifier.return_value
+        registered_device.sw_version = "5.0.16"
+        monkeypatch.setattr(mod.dr, "async_get", lambda hass: registry)
+        mock_polaris_client.get_diagnostics.return_value = {"vfw": "5.0.17"}
+        result = await detail_coordinator._async_update_data()
+        assert result.firmware_version == "5.0.17"
+        registry.async_get_device_by_identifier.assert_called_once_with(
+            (mod.DOMAIN, f"polaris_{detail_coordinator.serial}"), "polaris-entry"
+        )
+        registry.async_get_device.assert_not_called()
+        registry.async_update_device.assert_called_once_with(
+            registered_device.id, sw_version="5.0.17"
+        )
+
+    @pytest.mark.parametrize("device_exists", [True, False])
+    def test_firmware_no_registry_write_when_unchanged_or_missing(
+        self, detail_coordinator, monkeypatch, device_exists,
+    ):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        detail_coordinator.config_entry = MagicMock(entry_id="polaris-entry")
+        registry = MagicMock()
+        registry.async_get_device_by_identifier.return_value = (
+            MagicMock(sw_version="5.0.17") if device_exists else None
+        )
+        monkeypatch.setattr(mod.dr, "async_get", lambda hass: registry)
+        detail_coordinator._update_firmware_version({"vfw": "5.0.17"})
+        registry.async_get_device_by_identifier.assert_called_once_with(
+            (mod.DOMAIN, f"polaris_{detail_coordinator.serial}"), "polaris-entry"
+        )
+        registry.async_update_device.assert_not_called()
+
+    def test_firmware_no_lookup_without_config_entry(self, detail_coordinator, monkeypatch):
+        import custom_components.open_pico.polaris_coordinator as mod
+
+        detail_coordinator.config_entry = None
+        get_registry = MagicMock()
+        monkeypatch.setattr(mod.dr, "async_get", get_registry)
+        detail_coordinator._update_firmware_version({"vfw": "5.0.17"})
+        get_registry.assert_not_called()

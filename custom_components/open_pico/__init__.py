@@ -192,6 +192,7 @@ async def _setup_polaris_entry(hass: HomeAssistant, entry: ConfigEntry) -> Polar
             scan_interval=entry_scan_interval(entry),
             command_delay=entry_command_delay(entry),
             cloud=True,
+            config_entry=entry,
         )
     else:
         ip: str = entry.data["ip"]
@@ -202,7 +203,7 @@ async def _setup_polaris_entry(hass: HomeAssistant, entry: ConfigEntry) -> Polar
 
         # connect() itself polls the CU. Let the coordinator's initial refresh
         # establish connectivity inside its paced TCP slot instead.
-        coordinator = PolarisCoordinator(hass, client, name)
+        coordinator = PolarisCoordinator(hass, client, name, config_entry=entry)
 
     try:
         # Local requests already have a per-command timeout. Do not cut a

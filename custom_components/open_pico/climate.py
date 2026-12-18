@@ -136,7 +136,7 @@ class PolarisMainClimate(CoordinatorEntity[PolarisCoordinator], ClimateEntity):
             "name": dev.name if dev else f"Polaris {self._coordinator.serial}",
             "manufacturer": "Tecnosystemi",
             "model": "Polaris 5X",
-            "sw_version": dev.fw_ver if dev else None,
+            "sw_version": self.coordinator.data.firmware_version if dev else None,
         }
 
     @property
@@ -287,7 +287,7 @@ class PolarisZoneClimate(CoordinatorEntity[PolarisCoordinator], ClimateEntity):
             "name": dev.name if dev else f"Polaris {self._coordinator.serial}",
             "manufacturer": "Tecnosystemi",
             "model": "Polaris 5X",
-            "sw_version": dev.fw_ver if dev else None,
+            "sw_version": self.coordinator.data.firmware_version if dev else None,
         }
 
     @property

@@ -190,6 +190,24 @@
       }
     },
     "sensor": {
+      "polaris_wifi_signal_strength": {
+        "name": "Wi-Fi signal strength"
+      },
+      "polaris_wifi_connection_duration": {
+        "name": "Wi-Fi connection duration"
+      },
+      "polaris_ip_address": {
+        "name": "IP address"
+      },
+      "polaris_mqtt_tx": {
+        "name": "MQTT Tx"
+      },
+      "polaris_mqtt_rx": {
+        "name": "MQTT Rx"
+      },
+      "polaris_last_reset_reason": {
+        "name": "Last reset reason"
+      },
       "temperature": {
         "name": "Temperature"
       },
@@ -250,6 +268,9 @@
       }
     },
     "binary_sensor": {
+      "polaris_ir_present": {
+        "name": "IR present"
+      },
       "filter_maintenance": {
         "name": "Filter Maintenance Required"
       },
