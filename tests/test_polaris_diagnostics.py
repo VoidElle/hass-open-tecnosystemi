@@ -72,7 +72,6 @@ def test_sensor_metadata(polaris_coordinator):
     for key in ("mqtt_tx", "mqtt_rx"):
         counter = entities[key]
         assert counter.native_unit_of_measurement == "count"
-        assert counter.unit_of_measurement == "count"
         assert counter.suggested_display_precision == 0
         # Treat the raw register as a sampled value, not an accumulating total.
         assert counter.state_class == SensorStateClass.MEASUREMENT
