@@ -155,6 +155,5 @@ All entities of a CU are grouped under one device: manufacturer Tecnosystemi, mo
 ## Connection Problems
 - Local requests use a 20-second timeout, one attempt per request, and a one-second minimum gap between serialized exchanges. After an established coordinator's status timeout, it retries once after 15 seconds; other status errors are not immediately retried.
 - If a CU status update fails after applicable recovery, its coordinator entities become unavailable until a successful update. An isolated zone-detail failure after valid CU status does not by itself fail the whole update; existing details are retained until refreshed. Separate diagnostic entities, where present, may have independent availability behavior.
-- Rare failures can still occur even with slow polling, including during cloud activity. Avoid repeated forced updates; if local instability persists, consider the cloud connection.
 - If the CU cannot be reached when Home Assistant starts, the entry is retried automatically.
 - Cloud: wrong email, password or PIN stops the entry with an error. To fix it, delete the entry and add the device again (re-adding it without deleting aborts with "already configured").

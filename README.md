@@ -5,7 +5,7 @@
   <p><em>Home Assistant integration for Tecnosystemi Pico and Polaris 5X devices</em></p>
   <br>
   <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.12.3-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
-  <a href="https://github.com/VoidElle/open-polaris-local-api"><img src="https://img.shields.io/badge/open--polaris--local--api-v2.3.0-blue?style=flat-square&logo=github" alt="open-polaris-local-api"></a>
+  <a href="https://github.com/VoidElle/open-polaris-local-api"><img src="https://img.shields.io/badge/open--polaris--local--api-v2.3.1-blue?style=flat-square&logo=github" alt="open-polaris-local-api"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/releases"><img src="https://img.shields.io/github/v/release/VoidElle/hass-open-tecnosystemi?style=flat-square&label=version" alt="version"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/blob/master/LICENSE"><img src="https://img.shields.io/github/license/VoidElle/hass-open-tecnosystemi?style=flat-square" alt="license"></a>
   <br>
@@ -25,9 +25,6 @@ Open Tecnosystemi is a Home Assistant integration that enables management of Tec
 - **Polaris 5X** - Local TCP-based HVAC zone controllers
 
 Both device families communicate **over your local network**. Both can also be set up through the Tecnosystemi cloud instead, for units Home Assistant cannot reach on the LAN.
-
-> [!NOTE]
-> **Polaris 5X:** local polling is fixed at 90 seconds to leave time for firmware cloud work. December 2026 field testing on a five-zone CU running 5.0.17 supported this setting, but isolated firmware-side errors or reconnects remain possible. See [#27](https://github.com/VoidElle/hass-open-tecnosystemi/issues/27) and the [polling and watchdog investigation](docs/polaris-tcp-polling-and-watchdog.md). If local instability persists, use the cloud connection.
 
 ## Installation 📦
 ### Via the Marketplace (Recommended) ⭐
