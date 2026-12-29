@@ -24,18 +24,23 @@ Local polling is fixed at **90 seconds**. Firmware 5.0.17 postpones cloud-report
 1. Enter your subnet (e.g. `192.168.1.0/24`) and the PIN.
 2. The integration probes TCP port 1235 on every host, sending the PIN, and lists the Polaris CUs that answer.
 3. Already-configured devices are left out.
-4. Pick a device and give it a name.
+4. Pick a device and give it a name. The PIN is tested at this step.
 
 ### Cloud
 Use it only when the CU is not reachable on your local network.
 1. Enter your Tecnosystemi account email and password.
 2. Pick the CU, then enter its PIN and a name.
 
-The state is polled every 30 s by default (10-300 s). After a command the integration waits 3 s by default (0-30 s) before refreshing. The vendor backend queues commands: a CU with firmware older than 4.x can take up to 10 minutes to apply them. Raise the delay if the state flips back after a command. The account email and password are stored in the config entry.
+The state is polled every 30 s by default (10-300 s at setup). After a command the integration waits 3 s by default (0-30 s) before refreshing. The vendor backend queues commands: a CU with firmware older than 4.x can take up to 10 minutes to apply them. Raise the delay if the state flips back after a command. Both values can be changed later with **Configure**. The account email and password are stored in the config entry.
 
 Damper (swing) control works in cloud mode only on zones that report the damper through `shu` (Stealth2X). MiniDiscovery2X zones get no swing mode, because the cloud does not send their damper setpoint.
 
 The Tecnosystemi backend allows one session per account at a time: while the integration is running, the official app shows an alert and stops working.
+
+### Changing settings
+- **Configure** (cloud entries only): polling interval (5-300 s) and command delay (0-30 s).
+- **Reconfigure** (entry menu ⋮): PIN, plus the IP address (local) or the account email and password (cloud). The new values are tested first.
+- The name cannot be changed: remove the entry and add it again.
 
 ---
 
@@ -83,7 +88,7 @@ Zone targets use the official app's 10–35 °C range. Home Assistant allows
 0.5 °C increments even though the official app only allows whole degrees.
 
 Turning a zone off does not affect the other zones or the CU.
-`auto` means the zone is active; the machine mode is set on the main climate entity.
+`auto` means the zone is active; a zone also shows `off` while the whole machine is off. The machine mode is set on the main climate entity.
 
 The integration reads damper details for every healthy zone in one serialized local TCP session per poll, with 300 ms between reads. Zones that report an error are skipped until the error clears. If a detail read fails, the remaining detail requests are skipped and previously cached values are retained; missing details can become available on a later successful poll.
 
@@ -156,4 +161,5 @@ All entities of a CU are grouped under one device: manufacturer Tecnosystemi, mo
 - Local requests use a 20-second timeout, one attempt per request, and a one-second minimum gap between serialized exchanges. After an established coordinator's status timeout, it retries once after 15 seconds; other status errors are not immediately retried.
 - If a CU status update fails after applicable recovery, its coordinator entities become unavailable until a successful update. An isolated zone-detail failure after valid CU status does not by itself fail the whole update; existing details are retained until refreshed. Separate diagnostic entities, where present, may have independent availability behavior.
 - If the CU cannot be reached when Home Assistant starts, the entry is retried automatically.
-- Cloud: wrong email, password or PIN stops the entry with an error. To fix it, delete the entry and add the device again (re-adding it without deleting aborts with "already configured").
+- If the IP address changed, update it with **Reconfigure**.
+- Cloud: wrong email, password or PIN stops the entry with an error. Enter the new ones with **Reconfigure**.

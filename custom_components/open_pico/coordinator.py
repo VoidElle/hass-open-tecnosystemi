@@ -4,13 +4,14 @@ import asyncio
 from datetime import timedelta
 import logging
 import re
+import time
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from open_pico_local_api import PicoClient, PicoDeviceModel, DeviceModeEnum
+from open_pico_local_api import PicoClient, PicoDeviceModel, PicoTimeoutError, DeviceModeEnum
 
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, SOFT_AP_READ_INTERVAL, SOFT_AP_READ_TIMEOUT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ class MainCoordinator(DataUpdateCoordinator):
             device_name: str,
             scan_interval: int = DEFAULT_SCAN_INTERVAL,
             command_delay: float = 0,
+            read_soft_ap: bool = False,
     ) -> None:
         """Initialize coordinator."""
         self.client = client
@@ -35,6 +37,11 @@ class MainCoordinator(DataUpdateCoordinator):
 
         # Read once at setup (pico_info / cloud config); None when the device did not return it
         self.serial: str | None = None
+
+        # Whether the device's own Wi-Fi access point is on; None when unknown (always in cloud mode)
+        self.soft_ap: bool | None = None
+        self._read_soft_ap = read_soft_ap
+        self._next_soft_ap_read = 0.0
 
         # Track consecutive failures for IDP reset
         self._consecutive_failures = 0
@@ -96,6 +103,8 @@ class MainCoordinator(DataUpdateCoordinator):
                 status.operating.speed_row
             )
 
+            await self._update_soft_ap()
+
             self._consecutive_failures = 0
             return status
 
@@ -109,6 +118,18 @@ class MainCoordinator(DataUpdateCoordinator):
             )
             await self._note_failure()
             raise UpdateFailed(f"Error communicating with device: {err}") from err
+
+    async def _update_soft_ap(self) -> None:
+        """Read the SoftAP state when it is due. A failure must not fail the poll."""
+        if not self._read_soft_ap or time.monotonic() < self._next_soft_ap_read:
+            return
+        self._next_soft_ap_read = time.monotonic() + SOFT_AP_READ_INTERVAL
+        try:
+            async with asyncio.timeout(SOFT_AP_READ_TIMEOUT):
+                self.soft_ap = await self.client.get_soft_ap()
+        except Exception as err:
+            _LOGGER.debug("[%s] Could not read the SoftAP state: %r", self.device_name, err)
+            self.soft_ap = None
 
     async def _note_failure(self) -> None:
         """Reset the IDP counter after repeated failed polls (device may have restarted)."""
@@ -229,6 +250,24 @@ class MainCoordinator(DataUpdateCoordinator):
         self._cmd_seq += 1
         await self.client.set_led_status(enable, retry=True)
         await self._refresh_after_command()
+
+    async def async_set_soft_ap(self, enable: bool) -> None:
+        """Turn the device's own Wi-Fi access point on or off, then read it back."""
+        _LOGGER.debug("[%s] Setting SoftAP to %s", self.device_name, "ON" if enable else "OFF")
+        self._cmd_seq += 1
+        no_reply: PicoTimeoutError | None = None
+        try:
+            await self.client.set_soft_ap(enable, retry=True)
+        except PicoTimeoutError as err:
+            # The device restarts its Wi-Fi, so its reply can get lost: the state read below decides
+            no_reply = err
+
+        self._next_soft_ap_read = 0.0
+        await self._refresh_after_command()
+        if self.soft_ap is not enable:
+            self._next_soft_ap_read = 0.0  # not confirmed yet: read again at the next poll
+            if no_reply:
+                raise no_reply
 
     async def async_set_target_humidity(self, target: int) -> None:
         """Set target humidity."""

@@ -6,6 +6,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorDeviceClass,
 )
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -38,12 +39,15 @@ async def async_setup_entry(
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
 
     if device_type == "pico":
-        async_add_entities([
+        entities = [
             PicoMaintenanceBinarySensor(coordinator, 0),
             PicoDeviceErrorBinarySensor(coordinator, 0),
             PicoChronothermostatBinarySensor(coordinator, 0),
             PicoTimeSlotActiveBinarySensor(coordinator, 0),
-        ])
+        ]
+        if entry.data.get("connection", "local") == "local":
+            entities.append(PicoSoftApBinarySensor(coordinator, 0))
+        async_add_entities(entities)
     elif device_type == "polaris":
         zones = coordinator.data.zones if coordinator.data else []
         entities = [PolarisDeviceErrorBinarySensor(coordinator)]
@@ -156,6 +160,25 @@ class PicoTimeSlotActiveBinarySensor(BaseEntity, BinarySensorEntity):
             return None
         operating = self.coordinator.data.operating
         return operating.chrono_mode == 1 and operating.timer_active > 0
+
+
+class PicoSoftApBinarySensor(BaseEntity, BinarySensorEntity):
+    """Binary sensor: the Pico broadcasts its own Wi-Fi access point (local only)."""
+
+    _attr_translation_key = "wifi_access_point"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:access-point"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_wifi_access_point_{coordinator.family_name}"
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return true if the access point is on, None if the state is not known."""
+        return self.coordinator.soft_ap
 
 
 # ═══════════════════════════════════════════════════════════════════════

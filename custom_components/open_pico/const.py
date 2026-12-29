@@ -4,6 +4,10 @@ DOMAIN = "open_pico"
 
 DEFAULT_SCAN_INTERVAL = 5
 
+# The SoftAP state needs its own request and changes rarely: read it less often than the status
+SOFT_AP_READ_INTERVAL = 60
+SOFT_AP_READ_TIMEOUT = 10
+
 # Cloud (vendor backend): poll slower, commands are applied asynchronously
 CLOUD_SCAN_INTERVAL = 30
 CLOUD_COMMAND_DELAY = 3

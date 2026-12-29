@@ -49,6 +49,9 @@ class _TargetHumidityEnum:
 class _PicoClient:
     pass
 
+class _PicoTimeoutError(Exception):
+    pass
+
 class _SharedTransportManager:
     @staticmethod
     async def get_instance():
@@ -66,6 +69,7 @@ pico_api_mod = _make_stub(
     DeviceModeEnum=_DeviceModeEnum,
     TargetHumidityEnum=_TargetHumidityEnum,
     PicoClient=_PicoClient,
+    PicoTimeoutError=_PicoTimeoutError,
     SharedTransportManager=_SharedTransportManager,
     PicoAutoDiscovery=_PicoAutoDiscovery,
 )
@@ -342,6 +346,8 @@ def mock_pico_client():
     client.set_led_status = AsyncMock()
     client.set_target_humidity = AsyncMock()
     client.reset_maintenance = AsyncMock()
+    client.get_soft_ap = AsyncMock(return_value=True)
+    client.set_soft_ap = AsyncMock()
     return client
 
 

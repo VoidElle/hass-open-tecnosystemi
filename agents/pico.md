@@ -25,7 +25,7 @@ Config entry unique ID: `pico_<name_slug>` (`_abort_if_unique_id_configured` pre
 ### Setup flow (`__init__.py -> async_setup_entry -> _setup_pico_entry`)
 1. Local branch (`entry.data.get("connection", "local") == "local"`): under `hass.data[DOMAIN]["pico_manager_lock"]`, create the shared `PicoClientManager` once -> `initialize()` (binds UDP socket on `local_port`); failure -> `ConfigEntryNotReady`
 2. `manager.create_client(ip, pin, device_id=f"pico_{name_slug}", timeout=5, retry_attempts=1, retry_delay=2.0)` -> `client.connect()` (30 s) -> `MainCoordinator(hass, client, name)`
-3. Cloud branch (`entry.data["connection"] == "cloud"`): builds `PicoCloudClient` directly (HTTPS, no `PicoClientManager`), `PicoAuthError` -> `ConfigEntryError`, other connect errors -> `ConfigEntryNotReady`; coordinator gets `scan_interval` / `command_delay` from `entry.data` (defaults `CLOUD_SCAN_INTERVAL`, `CLOUD_COMMAND_DELAY`)
+3. Cloud branch (`entry.data["connection"] == "cloud"`): builds `PicoCloudClient` directly (HTTPS, no `PicoClientManager`), `PicoAuthError` -> `ConfigEntryError`, other connect errors -> `ConfigEntryNotReady`; coordinator gets `scan_interval` / `command_delay` from `entry_scan_interval(entry)` / `entry_command_delay(entry)` (options, then data, then default)
 4. `coordinator.async_refresh()` (30 s); failure -> `client.disconnect()` + `ConfigEntryNotReady`
 5. Store in `hass.data[DOMAIN][entry.entry_id]`, then `async_forward_entry_setups(entry, PICO_PLATFORMS)`
 6. Unload (`async_unload_entry`): unload platforms, `coordinator.async_shutdown()`; cloud -> `client.disconnect()`; local -> when no other local Pico entry remains, `PicoClientManager.shutdown()` (disconnects every client, then `SharedTransportManager.shutdown()`) and drops `pico_manager` from `hass.data`
@@ -194,13 +194,14 @@ Returns the existing client if `device_id` is already registered.
 ## Coordinator (`coordinator.py`)
 
 ### `MainCoordinator`
-`coordinator.data` is `PicoDeviceModel | None`. `update_interval`: 5 s (`DEFAULT_SCAN_INTERVAL`) for local entries, `scan_interval` from the entry for cloud ones. All control methods call the client then `_refresh_after_command()` (sleeps `command_delay`, 0 for local entries, then `async_refresh()`).
+`coordinator.data` is `PicoDeviceModel | None`. `update_interval`: `entry_scan_interval(entry)`, default 5 s (`DEFAULT_SCAN_INTERVAL`) for local entries and 30 s for cloud ones. All control methods call the client then `_refresh_after_command()` (sleeps `command_delay`, 0 for local entries, then `async_refresh()`).
 
 ```python
 coordinator.is_on          # bool
 coordinator.current_mode   # DeviceModeEnum | None
 coordinator.fan_speed      # int (operating.speed_requested, from spd_rich, %)
 coordinator.night_mode_enabled  # bool
+coordinator.soft_ap             # bool | None: own Wi-Fi access point, read with get_soft_ap() (pico_info) at most every SOFT_AP_READ_INTERVAL
 coordinator.supports_fan_speed      # bool (mode-gated)
 coordinator.supports_night_mode     # bool (mode-gated)
 coordinator.supports_target_humidity  # bool (mode-gated)
@@ -214,6 +215,7 @@ coordinator.async_set_mode(mode: DeviceModeEnum | int)
 coordinator.async_set_fan_speed(percentage: int)   # raises if mode unsupported
 coordinator.async_set_night_mode(enable: bool)     # raises if mode unsupported
 coordinator.async_set_led_status(enable: bool)
+coordinator.async_set_soft_ap(enable: bool)  # local only; a lost reply is an error only if the read-back does not confirm it
 coordinator.async_set_target_humidity(target: int) # raises if mode unsupported
 ```
 
@@ -227,7 +229,7 @@ coordinator.async_set_target_humidity(target: int) # raises if mode unsupported
 Used only for entries with `entry.data["connection"] == "cloud"` (entries without the key are local). Never make it automatic: local UDP stays the primary path.
 
 ### Entry data
-`device_type: "pico"`, `connection: "cloud"`, `name`, `pin`, `email`, `password`, `serial` (upper-case), `android_id` (16 hex, generated once per entry), `scan_interval`, `command_delay`, `verbose`. Read both intervals with `.get()` + default.
+`device_type: "pico"`, `connection: "cloud"`, `name`, `pin`, `email`, `password`, `serial` (upper-case), `android_id` (16 hex, generated once per entry), `scan_interval`, `command_delay`, `verbose`. Read both intervals with `entry_scan_interval(entry)` / `entry_command_delay(entry)`.
 
 ### Config flow (`config_flow.py`)
 `pico` step `setup_method == "cloud"` -> `async_step_pico_cloud` (email/password, login + `get_devices()`, keeps `LVDV_Type == 1` not yet configured) -> `async_step_pico_cloud_device` (serial select, PIN, name; generates `android_id`, validates with a fresh client `connect()` + `get_status()`, wrong PIN -> `invalid_pin`). Client is always disconnected after validation.
@@ -236,7 +238,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 - `PicoCloudClient(email, password, serial, pin, name, device_id=android_id, timeout=15, retry_attempts=2, retry_delay=2.0, verbose)`. `device_id` is the `android_id` (AES key seed sent at login), not an HA id
 - No `PicoClientManager` / UDP transport. `client.ip == "cloud"`, `coordinator.pico_ip` = serial in logs
 - `connect()` (30 s): `PicoAuthError` -> `ConfigEntryError`, anything else -> `ConfigEntryNotReady`
-- `MainCoordinator(..., scan_interval=entry.data.get("scan_interval", CLOUD_SCAN_INTERVAL), command_delay=entry.data.get("command_delay", CLOUD_COMMAND_DELAY))`. Defaults 30 s / 3 s; the user sets both in the `pico_cloud_device` step (10-300 s step 5, 0-30 s), same pattern as Polaris `scan_interval`
+- `MainCoordinator(..., scan_interval=entry_scan_interval(entry), command_delay=entry_command_delay(entry))`. Defaults 30 s / 3 s; the user sets both in the `pico_cloud_device` step (10-300 s step 5, 0-30 s) and can change them with **Configure** (5-300 s, 0-30 s)
 - Unload: `client.disconnect()` (closes the aiohttp session); manager shutdown counts only local Pico entries
 
 ### Cloud behaviour (status and commands)
@@ -248,7 +250,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 
 ### Debugging
 - Bad credentials -> `PicoAuthError` (subclass of `PicoDeviceError`, import from `open_pico_local_api.cloud`). Wrong PIN -> `PicoDeviceError("Wrong PIN")`
-- State flips back after a command: backend has not applied it yet; raise the entry's command delay (re-add the entry with a higher value, e.g. 6), do not drop the refresh
+- State flips back after a command: backend has not applied it yet; raise the entry's command delay (**Configure**, e.g. 6), do not drop the refresh
 - `verbose: true` logs every HTTP request/response; logs contain email and PIN, redact before sharing
 
 ---
@@ -268,15 +270,22 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 | FAN | `PicoFan` | `fan_<family_name>` | Presets = all modes; speed% only when `supports_fan_speed` and not night mode. In night mode `percentage` is `None` and `SET_SPEED` is dropped from `supported_features` |
 | SWITCH | `PicoNightModeSwitch` | `night_mode_<family_name>` | `available` gated by `supports_night_mode` |
 | SWITCH | `PicoLEDStatusSwitch` | `led_status_<family_name>` | `led_on_off_breve: 1=ON, 2=OFF` |
+| SWITCH | `PicoSoftApSwitch` | `wifi_access_point_<family_name>` | Local only, `CONFIG` category; state from `coordinator.soft_ap` |
 | SELECT | `PicoTargetHumiditySelect` | `target_humidity_<family_name>` | `available` gated by `supports_target_humidity` |
 | SELECT | `PicoPresetModeSelect` | `preset_mode_<family_name>` | All 12 modes |
 | SENSOR | `PicoTemperatureSensor` etc. | see sensor.py | Temperature, humidity, CO2 (room values from `par_amb`, see below), TVOC, eCO2 |
 | SENSOR | `PicoSupplyTemperatureSensor`, `PicoSupplyHumiditySensor`, `PicoSupplyCO2Sensor` | `supply_temperature_<family_name>` etc. | Supply air values from `par_ext`, see below |
 | SENSOR | `PicoAirflowPhaseSensor` | `airflow_phase_<family_name>` | `ENUM`: `extraction` / `supply` from `operating.is_extracting` |
 | SENSOR | `PicoFirmwareSensor` | `firmware_<family_name>` | Diagnostic: `fw_ver`, attribute `note` = `fw_note` when not empty |
+| SENSOR | `PicoMemoryFreeSensor` | `memory_free_<family_name>` | Diagnostic, disabled by default: `system.memory_free`, bytes |
+| SENSOR | `PicoLastBootSensor` | `last_boot_<family_name>` | Diagnostic, disabled by default: now - `system.uptime`, stable within 60 s |
 | SENSOR | `PicoFanDriveSensor` | `fan_drive_<family_name>` | Diagnostic, disabled by default: `operating.speed_row` (`spd_row`), raw motor drive value, no unit, centred on 50 on two-direction fans |
 | BUTTON | `PicoMaintenanceResetButton` | `reset_maintenance_<family_name>` | `available` only when `needs_clean_filters_maintenance` |
 | BINARY_SENSOR | `PicoMaintenanceBinarySensor` | `filter_maintenance_<family_name>` | `PROBLEM` class; reads `man[0]` |
+| BINARY_SENSOR | `PicoDeviceErrorBinarySensor` | `device_error_<family_name>` | `PROBLEM` class; attrs `error_codes`, `errors` (decoded with `PICO_ERROR_MESSAGES`) |
+| BINARY_SENSOR | `PicoChronothermostatBinarySensor` | `chronothermostat_<family_name>` | `chrono_mode == 1` |
+| BINARY_SENSOR | `PicoTimeSlotActiveBinarySensor` | `time_slot_active_<family_name>` | `chrono_mode == 1` and `timer_active > 0` |
+| BINARY_SENSOR | `PicoSoftApBinarySensor` | `wifi_access_point_<family_name>` | Local only, diagnostic; `coordinator.soft_ap`, `None` when unknown |
 
 ### Room sensors (`par_amb`)
 - The library (`open-pico-local-api` >= 2.8.0) parses `par_amb` on `data.parameters`: `room_temperature`, `room_humidity`, `room_co2`. Each is `None` without a valid value. Never parse the array in the integration

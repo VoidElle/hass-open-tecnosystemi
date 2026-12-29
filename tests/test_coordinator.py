@@ -1,6 +1,7 @@
 """Tests for MainCoordinator (Pico)."""
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
@@ -198,6 +199,75 @@ class TestMainCoordinatorUpdateData:
         mock_pico_client.get_status.side_effect = OSError("network error")
         with pytest.raises(UpdateFailed):
             await real_pico_coordinator.async_update_data()
+
+
+class TestMainCoordinatorSoftAp:
+    @pytest.fixture
+    def coord(self, mock_hass, mock_pico_client):
+        """Real coordinator whose refresh runs a real poll."""
+        from custom_components.open_pico.coordinator import MainCoordinator
+        coord = MainCoordinator(mock_hass, mock_pico_client, "Test", read_soft_ap=True)
+        coord.async_refresh = AsyncMock(side_effect=coord.async_update_data)
+        return coord
+
+    async def test_read_once_per_interval(self, coord, mock_pico_client):
+        with patch("custom_components.open_pico.coordinator.time.monotonic") as now:
+            for now.return_value, reads in ((1000, 1), (1059, 1), (1060, 2)):
+                await coord.async_update_data()
+                assert mock_pico_client.get_soft_ap.await_count == reads
+        assert coord.soft_ap is True
+
+    async def test_not_read_unless_enabled(self, real_pico_coordinator, mock_pico_client):
+        await real_pico_coordinator.async_update_data()
+        mock_pico_client.get_soft_ap.assert_not_awaited()
+        assert real_pico_coordinator.soft_ap is None
+
+    async def test_failed_read_does_not_fail_the_poll(self, coord, mock_pico_client):
+        coord.soft_ap = True
+        mock_pico_client.get_soft_ap.side_effect = OSError("no answer")
+        assert await coord.async_update_data() is mock_pico_client.get_status.return_value
+        assert coord.soft_ap is None
+
+    async def test_slow_read_is_cut(self, coord, mock_pico_client):
+        async def hang():
+            await asyncio.Event().wait()
+
+        mock_pico_client.get_soft_ap.side_effect = hang
+        with patch("custom_components.open_pico.coordinator.SOFT_AP_READ_TIMEOUT", 0.01):
+            await coord.async_update_data()
+        assert coord.soft_ap is None
+
+    async def test_command_reads_the_state_back(self, coord, mock_pico_client):
+        await coord.async_update_data()
+        mock_pico_client.get_soft_ap.return_value = False
+        await coord.async_set_soft_ap(False)
+        mock_pico_client.set_soft_ap.assert_awaited_once_with(False, retry=True)
+        assert coord.soft_ap is False
+
+    async def test_unconfirmed_command_is_read_again_at_the_next_poll(self, coord, mock_pico_client):
+        await coord.async_set_soft_ap(False)  # accepted, but the device still reports the old state
+        mock_pico_client.get_soft_ap.return_value = False
+        await coord.async_update_data()
+        assert coord.soft_ap is False
+
+    async def test_lost_reply_is_fine_when_the_state_changed(self, coord, mock_pico_client):
+        from open_pico_local_api import PicoTimeoutError
+        mock_pico_client.set_soft_ap.side_effect = PicoTimeoutError("no reply")
+        mock_pico_client.get_soft_ap.return_value = False
+        await coord.async_set_soft_ap(False)
+        assert coord.soft_ap is False
+
+    async def test_lost_reply_raises_when_the_state_did_not_change(self, coord, mock_pico_client):
+        from open_pico_local_api import PicoTimeoutError
+        mock_pico_client.set_soft_ap.side_effect = PicoTimeoutError("no reply")
+        with pytest.raises(PicoTimeoutError):
+            await coord.async_set_soft_ap(False)
+
+    async def test_refusal_is_raised_without_refresh(self, coord, mock_pico_client):
+        mock_pico_client.set_soft_ap.side_effect = RuntimeError("refused")
+        with pytest.raises(RuntimeError):
+            await coord.async_set_soft_ap(False)
+        coord.async_refresh.assert_not_awaited()
 
 
 class TestMainCoordinatorShutdown:

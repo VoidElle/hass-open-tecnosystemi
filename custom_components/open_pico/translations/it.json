@@ -24,7 +24,7 @@
       },
       "pico_scan": {
         "title": "Cerca Dispositivi Pico",
-        "description": "La scansione sonda ogni host nella subnet usando il PIN fornito. Vengono trovati solo i dispositivi con questo PIN.",
+        "description": "La scansione sonda ogni host nella subnet usando il PIN fornito. I dispositivi rispondono con qualsiasi PIN: viene verificato quando confermi il dispositivo.",
         "data": {
           "pin": "PIN",
           "subnet": "Subnet (CIDR, es. 192.168.1.0/24)"
@@ -283,6 +283,9 @@
       "time_slot_active": {
         "name": "Fascia Oraria Attiva"
       },
+      "wifi_access_point": {
+        "name": "Access Point Wi-Fi"
+      },
       "polaris_device_error": {
         "name": "Errore Dispositivo"
       }
@@ -298,6 +301,9 @@
       },
       "led_status": {
         "name": "Stato LED"
+      },
+      "wifi_access_point": {
+        "name": "Access Point Wi-Fi"
       }
     }
   },

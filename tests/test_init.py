@@ -189,7 +189,7 @@ class TestSetupPicoEntry:
 
         cloud_cls.assert_not_called()
         manager.create_client.assert_called_once()
-        assert coord_cls.call_args.kwargs == {"scan_interval": 15}
+        assert coord_cls.call_args.kwargs == {"scan_interval": 15, "read_soft_ap": True}
 
 
 class TestAsyncUnloadEntry:

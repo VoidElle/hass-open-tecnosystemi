@@ -137,7 +137,9 @@ async def _setup_pico_entry(hass: HomeAssistant, entry: ConfigEntry) -> MainCoor
         except Exception as err:
             raise ConfigEntryNotReady(f"Cannot connect to Pico {ip}: {err}") from err
 
-        coordinator = MainCoordinator(hass, client, name, scan_interval=entry_scan_interval(entry))
+        coordinator = MainCoordinator(
+            hass, client, name, scan_interval=entry_scan_interval(entry), read_soft_ap=True,
+        )
 
     try:
         async with asyncio.timeout(30):

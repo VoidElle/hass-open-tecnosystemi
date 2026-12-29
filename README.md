@@ -4,7 +4,7 @@
   <h1>Open Tecnosystemi</h1>
   <p><em>Home Assistant integration for Tecnosystemi Pico and Polaris 5X devices</em></p>
   <br>
-  <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.12.3-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
+  <a href="https://github.com/VoidElle/open-pico-local-api"><img src="https://img.shields.io/badge/open--pico--local--api-v2.14.0-blue?style=flat-square&logo=github" alt="open-pico-local-api"></a>
   <a href="https://github.com/VoidElle/open-polaris-local-api"><img src="https://img.shields.io/badge/open--polaris--local--api-v2.3.1-blue?style=flat-square&logo=github" alt="open-polaris-local-api"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/releases"><img src="https://img.shields.io/github/v/release/VoidElle/hass-open-tecnosystemi?style=flat-square&label=version" alt="version"></a>
   <a href="https://github.com/VoidElle/hass-open-tecnosystemi/blob/master/LICENSE"><img src="https://img.shields.io/github/license/VoidElle/hass-open-tecnosystemi?style=flat-square" alt="license"></a>
@@ -21,8 +21,8 @@
 Open Tecnosystemi is a Home Assistant integration that enables management of Tecnosystemi devices through Home Assistant.
 
 **Supported device families:**
-- **Pico** - Local UDP-based ventilation and air quality units
-- **Polaris 5X** - Local TCP-based HVAC zone controllers
+- **[Pico](docs/pico.md)** - Local UDP-based ventilation and air quality units
+- **[Polaris 5X](docs/polaris.md)** - Local TCP-based HVAC zone controllers
 
 Both device families communicate **over your local network**. Both can also be set up through the Tecnosystemi cloud instead, for units Home Assistant cannot reach on the LAN.
 
@@ -62,6 +62,7 @@ After installing (via the Marketplace or manually) and restarting Home Assistant
 - 🎛️ **Full Control**: Operating modes, fan speed, night mode, LED control, target humidity
 - 🧹 **Filter Maintenance**: Maintenance alert binary sensor and reset button
 - 🚨 **Status Binary Sensors**: Device error (with decoded messages), chronothermostat enabled, time slot active
+- 📶 **Wi-Fi Access Point**: Sensor and switch for the Wi-Fi network the unit broadcasts (local connection only)
 - 🩺 **Diagnostic Sensors**: Firmware, free memory, last boot and fan drive value (the last three disabled by default)
 - ☁️ **Cloud Connection**: Optional, for units not reachable on the LAN
 
@@ -82,10 +83,11 @@ Temperature, humidity and CO2 are the room values the device stores in `par_amb`
 - 🌐 **Local TCP Communication**: Direct device control on port 1235, no cloud or internet required
 - 🌡️ **Climate Entities**: CU target temperature and per-zone temperature control
 - ❄️ **HVAC Modes**: Heating, Cooling (Raffrescamento, Deumidificazione, Ventilazione)
-- 💧 **Zone Sensors**: Temperature and humidity per zone
+- 💧 **Zone Sensors**: Temperature, humidity and damper opening per zone
 - 📊 **Operating Mode**: Global CU operating mode sensor
 - 🌀 **Damper Control**: Per-zone damper (serranda) position via the zone climate swing mode
 - 🚨 **Error Sensors**: CU and per-zone error binary sensors
+- 🩺 **Diagnostic Sensors**: Wi-Fi signal, connection duration, IP address, MQTT counters, last reset reason and IR presence (local connection only, the last four disabled by default)
 - ☁️ **Cloud Connection**: Optional, for CUs not reachable on the LAN
 
 ### General

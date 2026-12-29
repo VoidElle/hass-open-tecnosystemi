@@ -6,7 +6,7 @@ description: Expert agent for the Polaris HVAC integration. Use when working on 
 # Polaris Integration
 
 Home Assistant custom integration for Tecnosystemi **Polaris** HVAC control units (CU) and their zones. Integration lives in `custom_components/open_pico/`; the TCP client and models come from the `open-polaris-local-api` package (pinned in `manifest.json`), not from this repo.  
-Protocol: **local TCP**, port `1235`, one short-lived connection per command. Optional **cloud fallback** (HTTPS, vendor backend) for CUs not reachable on the LAN; see [Cloud fallback](#cloud-fallback-polariscloudclient).
+Protocol: **local TCP**, port `1235`: one connection per poll (a session shared by all its reads), one short-lived connection per write command. Optional **cloud fallback** (HTTPS, vendor backend) for CUs not reachable on the LAN; see [Cloud fallback](#cloud-fallback-polariscloudclient).
 
 ---
 
@@ -14,19 +14,19 @@ Protocol: **local TCP**, port `1235`, one short-lived connection per command. Op
 
 No YAML. Each Polaris CU is one config entry from **Settings -> Devices & Services -> Add Integration -> Open Tecnosystemi** (`config_flow.py`). Steps: `user` (Pico/Polaris) -> `polaris` (manual / scan / cloud) -> `polaris_manual` | `polaris_scan` -> `polaris_scan_results` -> `polaris_scan_confirm` | `polaris_cloud` -> `polaris_cloud_device`.
 
-Local entry data: `device_type: "polaris"`, `ip`, `pin`, `name`, `scan_interval` (NumberSelector 10-300 s, step 5, default 30), `verbose`. Cloud entry data: see [Entry data](#entry-data).
+Local entry data: `device_type: "polaris"`, `ip`, `pin`, `name`, `verbose`. There is no polling option for local entries: the interval is fixed at 90 s (`_LOCAL_SCAN_INTERVAL`), and the options flow aborts with `fixed_polaris_polling`. Cloud entry data: see [Entry data](#entry-data).
 
-Config entry unique ID: `polaris_<name_slug>` (`_abort_if_unique_id_configured` prevents duplicates). Every step that creates an entry validates connectivity first (`PolarisLocalClient(timeout=10).connect()` within 15 s).
+Config entry unique ID: `polaris_<name_slug>` (`_abort_if_unique_id_configured` prevents duplicates). Every step that creates an entry validates connectivity first (`_check_polaris_local`: `PolarisLocalClient(timeout=20, retry_attempts=1).connect()` within 45 s, then a `POLARIS_MIN_TCP_GAP` pause so the new coordinator does not reconnect too soon). **Reconfigure** changes the PIN plus the IP (local) or the account (cloud) with the same checks.
 
 ---
 
 ## Architecture
 
 ### Setup flow (`__init__.py -> async_setup_entry -> _setup_polaris_entry`)
-1. Cloud branch (`entry.data["connection"] == "cloud"`): see [Cloud fallback](#cloud-fallback-polariscloudclient). Local: create `PolarisLocalClient(ip, pin, device_id=f"polaris_{name_slug}", port=1235, timeout=15, retry_attempts=3, retry_delay=2.0, verbose)`
-2. `client.connect()` (30 s) -> failure `ConfigEntryNotReady`
-3. Create `PolarisCoordinator(hass, client, name, scan_interval=scan_interval)`
-4. `coordinator.async_refresh()` (30 s); failure -> `client.close()` + `ConfigEntryNotReady`
+1. Cloud branch (`entry.data["connection"] == "cloud"`): see [Cloud fallback](#cloud-fallback-polariscloudclient). Local: create `PolarisLocalClient(ip, pin, device_id=f"polaris_{name_slug}", port=1235, timeout=20, retry_attempts=1, verbose)`
+2. No `client.connect()` for local entries: it polls the CU itself, so the first coordinator refresh establishes connectivity inside its paced TCP slot
+3. Create `PolarisCoordinator(hass, client, name, config_entry=entry)`
+4. `coordinator.async_refresh()` (no overall timeout locally, 30 s in cloud); failure -> `client.close()` + `ConfigEntryNotReady`
 5. Store in `hass.data[DOMAIN][entry.entry_id] = {"coordinator": ..., "device_type": "polaris"}`, then `async_forward_entry_setups(entry, POLARIS_PLATFORMS)`
 6. Unload (`async_unload_entry`): unload platforms, then `coordinator.async_shutdown()` -> `client.close()`
 
@@ -45,7 +45,7 @@ hass.data[DOMAIN] = {
 | `__init__.py` | Entry setup / unload, `PICO_PLATFORMS`, `POLARIS_PLATFORMS` |
 | `const.py` | `DOMAIN`, intervals, `MODE_INT_TO_PRESET`/`MODE_PRESET_TO_INT`, `TARGET_HUMIDITY_OPTIONS`/`REVERSED_TARGET_HUMIDITY_OPTIONS`, `POLARIS_COOLING_MODES` |
 | `config_flow.py` | UI config flow (Pico + Polaris) |
-| `base.py` | `BaseEntity` (Pico entities only) |
+| `base.py` | `BaseEntity` (Pico entities only), `PolarisDiagnosticEntity`, `diagnostic_int` |
 | `coordinator.py` | `MainCoordinator` (Pico) |
 | `polaris_coordinator.py` | `PolarisCoordinator`, `PolarisData` |
 | `pico_manager.py` | `PicoClientManager` (shared UDP transport) |
@@ -65,13 +65,13 @@ hass.data[DOMAIN] = {
 Behaviour mirrors the decompiled APK `it.tecnosystemi.TS` (see [References](#references)).
 
 - **TCP**, port **1235**
-- Per-command short-lived connections (open -> write -> read -> close) — mirrors `MySocket.sendAndReceive`
+- Write commands use short-lived connections (open -> write -> read -> close), like `MySocket.sendAndReceive`. A poll runs inside `client.session()`: status, zone details and diagnostics share one connection, because reconnecting right after a close times out and can lock the CU up (issue #27)
 - `_BUFFER_SIZE = 4096` in our client (`1000` in APK Java)
-- Read loop: `while True: chunk = await reader.read(_BUFFER_SIZE); if len(chunk) < _BUFFER_SIZE: break`
+- Read loop: append chunks until the data parses as JSON. There is no framing on the wire, and a short read is not the end: a multi-zone reply can span TCP segments. The command timeout bounds a reply that never completes
 - **Connect timeout**: APK uses `1000ms`; our client wraps each command in `asyncio.wait_for(timeout=self.timeout)`
-- **Retry**: `retry_attempts=2`, `retry_delay=1.0s` — mirrors APK's `timeouttimes=3` / 500ms
+- **Retry**: library default `retry_attempts=2`, `retry_delay=1.0s`; the integration uses 1 attempt and retries at coordinator level (see [Failure handling](#failure-handling))
 - Send: `writer.write(json.dumps(cmd).encode("utf-8")); await writer.drain()`
-- `res`: `1` = OK, `4` = CMD_NOT_FOUND. The library checks it only in `get_status` (`4` -> fall back to `stato`, remembered) and `get_zone_detail`: any other code raises `PolarisApiError` (no retry, like the app); write commands ignore it. After a failed poll, a failed `stato_zona` or a blank state (`zones=0` after zones were seen, raised as a failed poll), the coordinator skips `stato_zona` for `_ZONE_PAUSE_POLLS` (3) polls: issue #27, a failed `stato_zona` is often followed by a CU reboot
+- `res`: `1` = OK, `4` = CMD_NOT_FOUND. The library checks it only in `get_status` (`4` -> fall back to `stato`, remembered), `get_zone_detail` and `get_diagnostics`: any other code raises `PolarisApiError` (no retry, like the app); write commands ignore it.
 - No IDP, no `frm` envelope — command key is `"c"` (not `"cmd"`)
 
 ---
@@ -102,6 +102,12 @@ if response is not None and response.get("res") == 4:
 ```
 Returns per-zone fields missing from `stato`/`stato_r`: `fan`, `fan_set`, `shu`, `shu_set`, `EV`, `EV_set`, `v` (fw), `m` (model). `-1` = hardware not installed.
 `client.get_zone_detail(zone_id)` raises `TimeoutError` on no reply and `PolarisApiError` when `res != 1`. The integration calls it per zone (see Coordinator); the library's `client.fetch_all_zone_details()` is not used.
+
+### Diagnostics — `read_stato_r`
+```json
+{"c": "read_stato_r", "pin": "<pin>"}
+```
+Local only. Fields used: `w_rssi`, `ONLINE` (minutes since the Wi-Fi connected), `ip`, `MQTTtx`, `MQTTrx`, `reset`, `ir_present`, `vfw` (firmware, preferred over `fw_ver`). Availability varies by firmware.
 
 ### Device-level update — `upd_cu`
 ```json
@@ -230,10 +236,11 @@ Parsed via `PolarisZone.from_local(data)` — handles ridotto, full, and cloud P
 client = PolarisLocalClient(ip, pin, device_id=None, port=1235, timeout=5.0,
                              retry_attempts=2, retry_delay=1.0, verbose=False)
 ```
-The integration overrides them: setup uses `timeout=15, retry_attempts=3, retry_delay=2.0`; config flow validation uses `timeout=10`.
+The integration overrides them: setup and config flow validation both use `timeout=20, retry_attempts=1`.
 `_send_command_with_retry` returns `None` after all attempts fail; `get_status()` and `get_zone_detail()` turn that into `TimeoutError`, `update_zone`/`update_cu` only log a warning.
 - `connect()` -> calls `async_update()` -> sets `_connected=True`, caches `_device`/`_zones`
-- `disconnect()` / `close()` -> sets `_connected=False` (TCP is stateless per-command)
+- `disconnect()` / `close()` -> sets `_connected=False` (closes nothing on the CU: connections last one command or one session)
+- `session()` -> async context manager: every command inside it shares one TCP connection. Not nestable, no concurrent commands
 - `async_update()` -> `get_status()` -> `PolarisDevice.from_local()` + `PolarisZone.from_local()` for each zone
 
 ### Control methods
@@ -248,6 +255,7 @@ client.turn_zone_on(zone)                 # update_zone(zone, is_off=False)
 client.turn_zone_off(zone)                # update_zone(zone, is_off=True)
 client.set_zone_serranda(zone, value)     # update_zone(zone, serranda_set=value); library docstring 0=Auto 1=A1 2=A2 3=A3 (the app uses 0=closed, 7=Auto: unverified on hardware)
 client.get_zone_detail(zone_id)           # stato_zona
+client.get_diagnostics()                  # read_stato_r (raw dict, local only)
 client.fetch_all_zone_details()           # stato_zona for every zone without errors (not used by the integration)
 ```
 
@@ -256,7 +264,7 @@ client.fetch_all_zone_details()           # stato_zona for every zone without er
 ## Coordinator (`polaris_coordinator.py`)
 
 ### `PolarisCoordinator`
-`coordinator.data` is `PolarisData(device: PolarisDevice, zones: list[PolarisZone])`.
+`coordinator.data` is `PolarisData(device: PolarisDevice, zones: list[PolarisZone], diagnostics: dict)`; `data.firmware_version` prefers `vfw` from the diagnostics.
 
 ```python
 coordinator.polaris_device  # PolarisDevice | None
@@ -265,7 +273,7 @@ coordinator.serial          # device serial or IP-based fallback
 coordinator.zone_details    # {zone_id: stato_zona dict}
 ```
 
-Zone details (`stato_zona`, damper/fancoil data) are fetched incrementally under `_tcp_lock`: none on the first refresh (it runs inside the 30 s setup timeout), then up to 2 missing zones per poll (`_ZONE_DETAILS_PER_POLL`), each with its own `client.timeout + 1` s limit and 1 s spacing. Zones with errors are skipped; a zone that fails 3 times in a row (`_MAX_ZONE_FAILURES`) is no longer fetched as missing. Once every zone is cached, one zone is refreshed every 3 polls in turn (`_ZONE_REFRESH_INTERVAL`). Every poll merges the cached `shu`/`shu_set`/`fan`/`fan_set` into the zones (no `EV` fallback), because `stato_r` does not carry them.
+Zone details (`stato_zona`, damper/fancoil data) are read for every zone at each local poll, in the same session as the status, `_POLL_COMMAND_DELAY` (0.3 s) apart. Zones with errors are skipped. The diagnostics (`read_stato_r`) are the last request. Every poll merges the cached `shu`/`shu_set`/`fan`/`fan_set` into the zones (no `EV` fallback), because `stato_r` does not carry them.
 
 ### Control methods (all call `async_request_refresh()` after)
 ```python
@@ -278,13 +286,16 @@ coordinator.async_set_zone_temp(zone_id, temp)
 coordinator.async_turn_zone_on(zone_id)
 coordinator.async_turn_zone_off(zone_id)
 coordinator.async_update_zone(zone_id, **kwargs)  # generic
-coordinator.async_set_zone_serranda(zone_id, value)  # sets zone.serranda only while sending (under the lock), updates the cache (shu/shu_set if shu != -1, else EV/EV_set) and notifies listeners, sleeps 2 s, then refresh
+coordinator.async_set_zone_serranda(zone_id, value)  # sets zone.serranda only while sending (under the lock), updates the cache (only the setpoint: shu_set if shu != -1, else EV_set) and notifies listeners, sleeps max(2, command_delay), then refresh
 ```
 
 `_find_zone(zone_id)` searches `self.polaris_zones` list.
 
 ### Failure handling
-See the `res` and `stato_zona` pause rules in [Transport](#transport) and [Troubleshooting](#troubleshooting).
+- Status timeout on an established local coordinator: one more poll after `_NO_ANSWER_RETRY_DELAY` (15 s). Any other error, `res: 3` included, is not retried before the next poll
+- `zones=0` in a local reply is raised as a failed poll: it is a blank reboot state or a late zone reply (issue #27)
+- A failed zone detail ends the zone reads of that poll and skips the diagnostics; the poll still succeeds with the cached details
+- Failed or skipped diagnostics keep the last sample
 
 ---
 
@@ -293,15 +304,15 @@ See the `res` and `stato_zona` pause rules in [Transport](#transport) and [Troub
 Used only for entries with `entry.data["connection"] == "cloud"` (entries without the key are local). Never make it automatic: local TCP stays the primary path.
 
 ### Entry data
-`device_type: "polaris"`, `connection: "cloud"`, `name`, `pin`, `email`, `password`, `serial` (upper-case), `android_id` (16 hex, generated once per entry), `scan_interval`, `command_delay`, `verbose`. Read both intervals with `.get()` + default.
+`device_type: "polaris"`, `connection: "cloud"`, `name`, `pin`, `email`, `password`, `serial` (upper-case), `android_id` (16 hex, generated once per entry), `scan_interval`, `command_delay`, `verbose`. Read both intervals with `entry_scan_interval(entry)` / `entry_command_delay(entry)` (options, then data, then default).
 
 ### Config flow (`config_flow.py`)
 `polaris` step `setup_method == "cloud"` -> `async_step_polaris_cloud` (email/password, login + `get_devices()`, which already returns Polaris CUs only; keeps serials not yet configured) -> `async_step_polaris_cloud_device` (serial select, PIN, name; generates `android_id`, validates with a fresh client `connect()`, which logs in and reads `GetCUState`; `PolarisAuthError` -> `invalid_auth`, `PolarisApiError("Wrong PIN")` -> `invalid_pin`). Client is always disconnected after validation. Unique ID `polaris_<name_slug>`, like local entries.
 
 ### Setup (`__init__.py -> _setup_polaris_entry`)
 - `PolarisCloudClient(email, password, serial, pin, name, android_id, timeout=15, retry_attempts=2, retry_delay=2.0, verbose)`. `android_id` is the AES key seed sent at login, not an HA id
-- `connect()` (30 s): `PolarisAuthError` -> `ConfigEntryError`, anything else -> `ConfigEntryNotReady`
-- `PolarisCoordinator(..., scan_interval=entry.data.get("scan_interval", CLOUD_SCAN_INTERVAL), command_delay=entry.data.get("command_delay", CLOUD_COMMAND_DELAY), cloud=True)`. Defaults 30 s / 3 s, set in the `polaris_cloud_device` step (10-300 s step 5, 0-30 s)
+- `connect()` (30 s): `PolarisAuthError` or a wrong PIN -> `ConfigEntryError`, anything else -> `ConfigEntryNotReady`
+- `PolarisCoordinator(..., scan_interval=entry_scan_interval(entry), command_delay=entry_command_delay(entry), cloud=True, config_entry=entry)`. Defaults 30 s / 3 s, set in the `polaris_cloud_device` step (10-300 s step 5, 0-30 s) and changeable with **Configure** (5-300 s, 0-30 s)
 - Unload: `coordinator.async_shutdown()` -> `client.close()` (closes the aiohttp session), same path as local
 
 ### Cloud behaviour (coordinator with `cloud=True`)
@@ -319,7 +330,7 @@ Used only for entries with `entry.data["connection"] == "cloud"` (entries withou
 
 ## Entities
 
-All Polaris entities extend `CoordinatorEntity` directly (not `BaseEntity`) and share `device_info` identifiers `(DOMAIN, f"polaris_{serial}")`, model `"Polaris 5X"`.
+All Polaris entities extend `CoordinatorEntity` (diagnostics through `PolarisDiagnosticEntity`), never `BaseEntity`, and share `device_info` identifiers `(DOMAIN, f"polaris_{serial}")`, model `"Polaris 5X"`.
 
 ### HVAC mode mapping (`climate.py`)
 ```python
@@ -358,7 +369,7 @@ _HVAC_TO_CU = {
 - `async_set_temperature` -> `coordinator.async_set_zone_temp(zone_id, temp)`
 - `async_turn_on/off` -> `coordinator.async_turn_zone_on/off(zone_id)`
 - `name`: zone name from the device (`zone.name.strip()`)
-- `SWING_MODE` is turned on/off in `_handle_coordinator_update` (details can arrive after the entity is created): damper present when `shu != -1` or `EV_set >= 0`. `swing_mode` reads `shu_set`, falling back to `EV_set`. Swing modes = `SERRANDA_OPTIONS` `{0: "Auto", 1: "A1", 2: "A2", 3: "A3"}` -> `coordinator.async_set_zone_serranda()`
+- `SWING_MODE` is turned on/off in `_handle_coordinator_update` (details can arrive after the entity is created): damper present when `shu != -1` or `EV_set >= 0`. `swing_mode` reads `shu_set`, falling back to `EV_set`. Swing modes = `SERRANDA_OPTIONS` `{16: "Auto", 1: "A1", 2: "A2", 3: "A3"}` -> `coordinator.async_set_zone_serranda()`
 
 ### Platform summary (sensors and binary sensors)
 | Platform | Class | `unique_id` | Value |
@@ -366,6 +377,9 @@ _HVAC_TO_CU = {
 | SENSOR | `PolarisOperatingModeSensor` | `polaris_<serial>_operating_mode` | `POLARIS_COOLING_MODES[operating_mode]` (`heating`/`cooling`/`dehumidification`/`ventilation`); attrs `operating_mode_id`, `is_cooling`, `is_off`, `firmware`, `serial` |
 | SENSOR | `PolarisZoneTemperatureSensor` | `polaris_<serial>_zone_<id>_temp` | `zone.current_temp` |
 | SENSOR | `PolarisZoneHumiditySensor` | `polaris_<serial>_zone_<id>_humidity` | `zone.humidity` |
+| SENSOR | `PolarisZoneDamperSensor` | `polaris_<serial>_zone_<id>_damper` | Reported opening (`shu`, or `EV` when `EV_set` is present): low nibble 0/1/2/3 -> 0/33/67/100 % |
+| SENSOR | `PolarisDiagnosticSensor` | `polaris_<serial>_<key>` | Local only, one per entry of `POLARIS_DIAGNOSTIC_SENSORS`; MQTT counters and reset reason disabled by default |
+| BINARY_SENSOR | `PolarisIRPresentBinarySensor` | `polaris_<serial>_ir_present` | Local only, diagnostic, disabled by default |
 | BINARY_SENSOR | `PolarisDeviceErrorBinarySensor` | `polaris_<serial>_device_error` | `device.has_error`; attr `active_errors` |
 | BINARY_SENSOR | `PolarisZoneErrorBinarySensor` | `polaris_<serial>_zone_<id>_error` | `zone.has_error`; attr `active_errors` |
 
@@ -402,8 +416,8 @@ _HVAC_TO_CU = {
 ### Critical rules
 - `stato_sync` is cloud/HTTP only — **never send over TCP**
 - `upd_cu` must send ALL fields — read `self._device` state and merge before sending
-- Polling too fast (< 10s) overloads device TCP stack -> official app shows "Stato sistema non sincronizzato"
-- Default `scan_interval: 30s` is safe
+- Never poll a local CU faster than every 90 s (`_LOCAL_SCAN_INTERVAL`) and never make it configurable: each local command defers cloud reporting for about 62 s, and starving it can trigger the CU recovery watchdog. See `docs/polaris-tcp-polling-and-watchdog.md`
+- Every exchange with the CU goes through `_tcp_slot()` (one at a time, at least `POLARIS_MIN_TCP_GAP` = 1 s apart)
 - `t_can` stored internally as °C; multiply by 10 when sending in `upd_cu`
 - `t_set` sent as integer string: `str(round(temp * 10))`
 - `fan_set`/`shu_set` value `7` -> send as `16` (AUTO encoding)

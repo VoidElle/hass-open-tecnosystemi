@@ -3,6 +3,7 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.components.switch import SwitchEntity, SwitchDeviceClass
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -23,10 +24,13 @@ async def async_setup_entry(
     if entry.data.get("device_type") != "pico":
         return
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    async_add_entities([
+    entities = [
         PicoNightModeSwitch(coordinator, 0),
         PicoLEDStatusSwitch(coordinator, 0),
-    ])
+    ]
+    if entry.data.get("connection", "local") == "local":
+        entities.append(PicoSoftApSwitch(coordinator, 0))
+    async_add_entities(entities)
 
 
 class PicoNightModeSwitch(BaseEntity, SwitchEntity):
@@ -147,3 +151,50 @@ class PicoLEDStatusSwitch(BaseEntity, SwitchEntity):
             self._optimistic = False
             _LOGGER.error("Failed to turn off LED: %s", err)
             raise HomeAssistantError(f"Failed to turn off LED: {err}") from err
+
+
+class PicoSoftApSwitch(BaseEntity, SwitchEntity):
+    """Switch for the Pico's own Wi-Fi access point (local only).
+
+    Not persistent on the device: the access point is on again after a reboot.
+    """
+
+    _attr_translation_key = "wifi_access_point"
+    _attr_device_class = SwitchDeviceClass.SWITCH
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:access-point"
+
+    def __init__(self, coordinator: MainCoordinator, device_index: int):
+        """Initialize the switch."""
+        super().__init__(coordinator, device_index)
+
+        self._attr_unique_id = f"{DOMAIN}_wifi_access_point_{coordinator.family_name}"
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return True if the access point is on, None if the state is not known."""
+        if self._optimistic:
+            return self._attr_is_on
+        return self.coordinator.soft_ap
+
+    async def async_turn_on(self, **_kwargs) -> None:
+        """Turn the access point on."""
+        await self._async_set(True)
+
+    async def async_turn_off(self, **_kwargs) -> None:
+        """Turn the access point off."""
+        await self._async_set(False)
+
+    async def _async_set(self, enable: bool) -> None:
+        self._optimistic = True
+        self._attr_is_on = enable
+        self.async_write_ha_state()
+
+        try:
+            await self.coordinator.async_set_soft_ap(enable)
+        except Exception as err:
+            self._optimistic = False
+            self.async_write_ha_state()
+            state = "on" if enable else "off"
+            _LOGGER.error("Failed to turn %s the access point: %s", state, err)
+            raise HomeAssistantError(f"Failed to turn {state} the access point: {err}") from err
