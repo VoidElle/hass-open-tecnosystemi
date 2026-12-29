@@ -144,7 +144,10 @@ A Pico on your home network also keeps broadcasting its own Wi-Fi network. Turni
 - Slave units connect to the access point of their master. Do not turn it off on a master that has slaves.
 - The state is read once a minute, and after each command.
 
+The automation runs when the state changes to `on`, so turn the switch off by hand the first time. Create one automation per unit, and check the entity IDs: they depend on the language of Home Assistant.
+
 ```yaml
+alias: Pico - keep the Wi-Fi access point off
 triggers:
   - trigger: state
     entity_id: binary_sensor.<name>_wi_fi_access_point
